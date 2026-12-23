@@ -4,10 +4,6 @@ options:
   deploymentTarget:
     iOS: "17.0"
   generateEmptyDirectories: true
-packages:
-  KSPlayer:
-    url: https://github.com/kingslay/KSPlayer
-    from: 2.0.0
 targets:
   CarTubeCustom:
     type: application
@@ -21,8 +17,6 @@ targets:
     dependencies:
       - sdk: WebKit.framework
       - sdk: AVKit.framework
-      - package: KSPlayer
-        product: KSPlayer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.local.cartubecustom
