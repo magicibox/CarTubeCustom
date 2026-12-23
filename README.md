@@ -4,3 +4,5 @@ CarPlay app that shows https://magicibox.netlify.app full-screen on the car disp
 Builds publish CarBrowser.ipa to the v1.0.0 release asset.
 
 retry
+
+retry2
