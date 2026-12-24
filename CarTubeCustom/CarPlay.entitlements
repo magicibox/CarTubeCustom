@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>ABCDE12345.com.local.carbrowser</string>
+	<string>ABCDE12345.com.local.cartubecustom</string>
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
 	<key>com.apple.developer.carplay-driving-task</key>
@@ -18,7 +18,7 @@
 	<true/>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>ABCDE12345.com.local.carbrowser</string>
+		<string>ABCDE12345.com.local.cartubecustom</string>
 	</array>
 	<key>platform-application</key>
 	<true/>
