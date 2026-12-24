@@ -82,6 +82,26 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
     }
+
+    private func setupLogsButton() {
+        let b = UIButton(type: .system)
+        b.setTitle("Logs", for: .normal)
+        b.setTitleColor(.white, for: .normal)
+        b.backgroundColor = UIColor.darkGray
+        b.layer.cornerRadius = 8
+        b.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(b)
+        NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.topAnchor, constant: 16), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
+        b.addAction(UIAction { [weak self] _ in self?.showLogs() }, for: .touchUpInside)
+    }
+    private func showLogs() {
+        let text = UserDefaults.standard.string(forKey: DebugLogger.key) ?? "No log"
+        let alert = UIAlertController(title: "Logs", message: String(text.suffix(3000)), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = text })
+        alert.addAction(UIAlertAction(title: "Clear", style: .destructive) { _ in UserDefaults.standard.removeObject(forKey: DebugLogger.key) })
+        alert.addAction(UIAlertAction(title: "Close", style: .cancel))
+        present(alert, animated: true)
+    }
     private func setupKeyboard() {
         keyboardBar.axis = .vertical
         keyboardBar.spacing = 4
