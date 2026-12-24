@@ -47,21 +47,17 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
-    var carWindow: CPWindow?
-    func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
-        DebugLogger.log("carplay didConnect")
-        carWindow = window
-        window.rootViewController = MainCarPlayViewController()
-        window.isUserInteractionEnabled = true
-        window.rootViewController?.view.isUserInteractionEnabled = true
-        window.makeKeyAndVisible()
-        let map = CPMapTemplate()
-        interfaceController.setRootTemplate(map, animated: false, completion: nil)
-    }
-    func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didDisconnect interfaceController: CPInterfaceController, from window: CPWindow) {
-        DebugLogger.log("carplay didDisconnect")
-        carWindow = nil
+final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        DebugLogger.log("carplay window scene willConnect")
+        guard let ws = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: ws)
+        w.rootViewController = MainCarPlayViewController()
+        w.isUserInteractionEnabled = true
+        w.rootViewController?.view.isUserInteractionEnabled = true
+        w.makeKeyAndVisible()
+        window = w
     }
 }
 

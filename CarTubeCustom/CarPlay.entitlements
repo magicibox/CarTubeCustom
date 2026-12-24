@@ -2,8 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>SBStarkCapable</key>
+	<true/>
 	<key>application-identifier</key>
 	<string>ABCDE12345.com.local.cartubecustom</string>
+	<key>com.apple.backboard.displaybrightness</key>
+	<true/>
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
 	<key>com.apple.developer.carplay-driving-task</key>
@@ -12,6 +16,12 @@
 	<true/>
 	<key>com.apple.developer.team-identifier</key>
 	<string>ABCDE12345</string>
+	<key>com.apple.multitasking.systemappassertions</key>
+	<true/>
+	<key>com.apple.private.security.container-manager</key>
+	<true/>
+	<key>com.apple.private.security.no-container</key>
+	<true/>
 	<key>com.apple.runningboard.assertions.webkit</key>
 	<true/>
 	<key>keychain-access-groups</key>
