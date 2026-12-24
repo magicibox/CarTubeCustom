@@ -67,7 +67,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     private var arabic = true
     private var searchText = ""
     private let searchLabel = UILabel()
-    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if view.window?.windowScene?.session.role == .carPlay { view.subviews.forEach { if ($0 as? UIButton)?.title(for: .normal) == "Logs" { $0.isHidden = true } } } }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if view.window?.windowScene?.session.role.rawValue.contains("CarPlay") == true { view.subviews.forEach { if ($0 as? UIButton)?.title(for: .normal) == "Logs" { $0.isHidden = true } } } }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
