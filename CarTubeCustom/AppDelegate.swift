@@ -89,7 +89,12 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web fail \(error)") }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")") }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")"); expandVideo() }
+    private func expandVideo() {
+        let js = "var v=document.querySelector('video'); if(v){v.style.position='fixed';v.style.top='0';v.style.left='0';v.style.width='100vw';v.style.height='100vh';v.style.zIndex='9999';v.style.background='black';v.play();} var b=document.querySelector('.ytp-large-play-button,.ytp-play-button'); if(b)b.click();"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.webView.evaluateJavaScript(js, completionHandler: nil) }
+    }
     private func setupLogsButton() {
         let b = UIButton(type: .system)
         b.setTitle("Logs", for: .normal)
