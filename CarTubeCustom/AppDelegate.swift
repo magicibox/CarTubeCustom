@@ -77,17 +77,22 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        webView = WKWebView(frame: view.bounds, configuration: config)
-        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.isUserInteractionEnabled = true
         webView.backgroundColor = .black
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
     }
 
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web fail \(error)") }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")") }
     private func setupLogsButton() {
         let b = UIButton(type: .system)
         b.setTitle("Logs", for: .normal)
@@ -96,17 +101,17 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         b.layer.cornerRadius = 8
         b.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(b)
-        NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.topAnchor, constant: 16), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
+        NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
         b.addAction(UIAction { [weak self] _ in self?.showLogs() }, for: .touchUpInside)
         let searchBtn = UIButton(type: .system)
         searchBtn.setTitle("بحث", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor.darkGray; searchBtn.layer.cornerRadius = 8
         searchBtn.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchBtn)
-        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.topAnchor, constant: 16), searchBtn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 36)])
+        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), searchBtn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 36)])
         searchBtn.addAction(UIAction { [weak self] _ in self?.keyboardBar.isHidden.toggle(); if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } }, for: .touchUpInside)
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor.darkGray; searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
-        NSLayoutConstraint.activate([searchLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 60), searchLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
+        NSLayoutConstraint.activate([searchLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 52), searchLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
     }
     private func showLogs() {
         let text = UserDefaults.standard.string(forKey: DebugLogger.key) ?? "No log"
