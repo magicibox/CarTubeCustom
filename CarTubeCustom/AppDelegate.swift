@@ -81,7 +81,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.backgroundColor = .black
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
-        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)])
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor, constant: 90), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
@@ -110,7 +110,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
             let btn = UIButton(type: .system); btn.setTitle(title, for: .normal); btn.setTitleColor(.white, for: .normal); btn.backgroundColor = UIColor.darkGray; btn.layer.cornerRadius = 8; btn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(btn)
             NSLayoutConstraint.activate([btn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), btn.heightAnchor.constraint(equalToConstant: 36)])
             if action == 0 { btn.leadingAnchor.constraint(equalTo: searchBtn.trailingAnchor, constant: 8).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }, for: .touchUpInside) }
-            if action == 1 { btn.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.goBack() }, for: .touchUpInside) }
+            if action == 1 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 240).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.goBack() }, for: .touchUpInside) }
             if action == 2 { btn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.reload() }, for: .touchUpInside) }
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor.darkGray; searchLabel.translatesAutoresizingMaskIntoConstraints = false
