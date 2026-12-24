@@ -67,6 +67,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     private var arabic = true
     private var searchText = ""
     private let searchLabel = UILabel()
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if view.window?.windowScene?.session.role == .carPlay { view.subviews.forEach { if ($0 as? UIButton)?.title(for: .normal) == "Logs" { $0.isHidden = true } } } }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -80,7 +81,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.backgroundColor = .black
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
-        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)])
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
@@ -103,11 +104,18 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         searchBtn.setTitle("بحث", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor.darkGray; searchBtn.layer.cornerRadius = 8
         searchBtn.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchBtn)
-        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), searchBtn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 36)])
-        searchBtn.addAction(UIAction { [weak self] _ in self?.keyboardBar.isHidden.toggle(); if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } }, for: .touchUpInside)
+        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), searchBtn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 36)])
+        searchBtn.addAction(UIAction { [weak self] _ in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } }, for: .touchUpInside)
+        for (title, action) in [("الرئيسية", 0), ("رجوع", 1), ("تحديث", 2)] {
+            let btn = UIButton(type: .system); btn.setTitle(title, for: .normal); btn.setTitleColor(.white, for: .normal); btn.backgroundColor = UIColor.darkGray; btn.layer.cornerRadius = 8; btn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(btn)
+            NSLayoutConstraint.activate([btn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), btn.heightAnchor.constraint(equalToConstant: 36)])
+            if action == 0 { btn.leadingAnchor.constraint(equalTo: searchBtn.trailingAnchor, constant: 8).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }, for: .touchUpInside) }
+            if action == 1 { btn.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.goBack() }, for: .touchUpInside) }
+            if action == 2 { btn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.reload() }, for: .touchUpInside) }
+        }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor.darkGray; searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
-        NSLayoutConstraint.activate([searchLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 52), searchLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
+        NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
     }
     private func showLogs() {
         let text = UserDefaults.standard.string(forKey: DebugLogger.key) ?? "No log"
@@ -121,6 +129,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         keyboardBar.axis = .vertical
         keyboardBar.semanticContentAttribute = .forceLeftToRight
         keyboardBar.isHidden = true
+        searchLabel.isHidden = true
         keyboardBar.spacing = 4
         keyboardBar.backgroundColor = UIColor.black.withAlphaComponent(0.85)
         keyboardBar.translatesAutoresizingMaskIntoConstraints = false
@@ -166,6 +175,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         let q = searchText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=\(q)")!))
         keyboardBar.isHidden = true
+        searchLabel.isHidden = true
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
