@@ -82,7 +82,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
     }
-    private func setupKeyboard(); setupLogsButton() {
+    private func setupKeyboard() {
         keyboardBar.axis = .vertical
         keyboardBar.spacing = 4
         keyboardBar.backgroundColor = UIColor.black.withAlphaComponent(0.85)
