@@ -3,10 +3,39 @@ import CarPlay
 import WebKit
 import AVFoundation
 
+
+enum DebugLogger {
+    static let key = "debug_log"
+    static func log(_ message: String) {
+        let line = "[\(Date())] \(message)"
+        var existing = UserDefaults.standard.string(forKey: key) ?? ""
+        existing += line + "\n"
+        if existing.count > 20000 { existing = String(existing.suffix(20000)) }
+        UserDefaults.standard.set(existing, forKey: key)
+    }
+    static func install() {
+        NSSetUncaughtExceptionHandler { ex in
+            DebugLogger.log("EXCEPTION: \(ex.name.rawValue) \(ex.reason ?? "") \(ex.callStackSymbols.joined(separator: " | "))")
+        }
+        for sig in [SIGABRT, SIGSEGV, SIGTRAP] {
+            signal(sig) { s in
+                let msg = "SIGNAL \(s)\n"
+                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    let url = dir.appendingPathComponent("crash.log")
+                    if let data = msg.data(using: .utf8) { try? data.write(to: url) }
+                }
+                signal(s, SIG_DFL); raise(s)
+            }
+        }
+    }
+}
+
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        DebugLogger.install(); DebugLogger.log("didFinishLaunching")
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        DebugLogger.install(); DebugLogger.log("didFinishLaunching")
         try? AVAudioSession.sharedInstance().setActive(true)
         return true
     }
@@ -18,6 +47,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        DebugLogger.log("phone scene willConnect")
         guard let ws = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: ws)
         w.rootViewController = MainCarPlayViewController()
@@ -29,6 +59,7 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     var carWindow: CPWindow?
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
+        DebugLogger.log("carplay didConnect")
         carWindow = window
         window.rootViewController = MainCarPlayViewController()
         window.isUserInteractionEnabled = true
@@ -37,6 +68,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         interfaceController.setRootTemplate(map, animated: false, completion: nil)
     }
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didDisconnect interfaceController: CPInterfaceController, from window: CPWindow) {
+        DebugLogger.log("carplay didDisconnect")
         carWindow = nil
     }
 }
@@ -57,9 +89,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.isUserInteractionEnabled = true
         view.addSubview(webView)
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
-        setupKeyboard()
+        setupKeyboard(); setupLogsButton()
     }
-    private func setupKeyboard() {
+    private func setupKeyboard(); setupLogsButton() {
         keyboardBar.axis = .vertical
         keyboardBar.spacing = 4
         keyboardBar.backgroundColor = UIColor.black.withAlphaComponent(0.85)
