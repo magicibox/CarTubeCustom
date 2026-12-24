@@ -96,26 +96,26 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         let b = UIButton(type: .system)
         b.setTitle("Logs", for: .normal)
         b.setTitleColor(.white, for: .normal)
-        b.backgroundColor = UIColor.darkGray
+        b.backgroundColor = UIColor(white: 0.15, alpha: 1)
         b.layer.cornerRadius = 8
         b.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(b)
         NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
         b.addAction(UIAction { [weak self] _ in self?.showLogs() }, for: .touchUpInside)
         let searchBtn = UIButton(type: .system)
-        searchBtn.setTitle("Search", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor.darkGray; searchBtn.layer.cornerRadius = 8
+        searchBtn.setTitle("Search", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor(white: 0.15, alpha: 1); searchBtn.layer.cornerRadius = 8
         searchBtn.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchBtn)
-        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), searchBtn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 28)])
+        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), searchBtn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 28)])
         searchBtn.addAction(UIAction { [weak self] _ in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } }, for: .touchUpInside)
         for (title, action) in [("Home", 0), ("Back", 1), ("Reload", 2)] {
-            let btn = UIButton(type: .system); btn.setTitle(title, for: .normal); btn.setTitleColor(.white, for: .normal); btn.backgroundColor = UIColor.darkGray; btn.layer.cornerRadius = 8; btn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(btn)
+            let btn = UIButton(type: .system); btn.setTitle(title, for: .normal); btn.setTitleColor(.white, for: .normal); btn.backgroundColor = UIColor(white: 0.15, alpha: 1); btn.layer.cornerRadius = 8; btn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(btn)
             NSLayoutConstraint.activate([btn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), btn.heightAnchor.constraint(equalToConstant: 28)])
             if action == 0 { btn.leadingAnchor.constraint(equalTo: searchBtn.trailingAnchor, constant: 8).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }, for: .touchUpInside) }
             if action == 1 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 330).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.goBack() }, for: .touchUpInside) }
             if action == 2 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 430).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.reload() }, for: .touchUpInside) }
         }
-        searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor.darkGray; searchLabel.translatesAutoresizingMaskIntoConstraints = false
+        searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
         NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
     }
@@ -137,8 +137,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         keyboardBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyboardBar)
         NSLayoutConstraint.activate([
-            keyboardBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
-            keyboardBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            keyboardBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            keyboardBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
             keyboardBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8)
         ])
         rebuildKeys()
@@ -163,7 +163,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         let b = UIButton(type: .system)
         b.setTitle(title, for: .normal)
         b.setTitleColor(.white, for: .normal)
-        b.backgroundColor = UIColor.darkGray
+        b.backgroundColor = UIColor(white: 0.15, alpha: 1)
         b.layer.cornerRadius = 6
         b.heightAnchor.constraint(equalToConstant: 36).isActive = true
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
