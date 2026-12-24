@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen and ldid
-        run: brew install xcodegen ldid
+        run: brew install xcodegen && (brew install ldid-procursus || brew install ldid)
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned
