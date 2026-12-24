@@ -12,15 +12,11 @@
 	<true/>
 	<key>com.apple.developer.team-identifier</key>
 	<string>ABCDE12345</string>
-	<key>com.apple.private.security.no-sandbox</key>
-	<true/>
-	<key>get-task-allow</key>
+	<key>com.apple.runningboard.assertions.webkit</key>
 	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>ABCDE12345.com.local.cartubecustom</string>
 	</array>
-	<key>platform-application</key>
-	<true/>
 </dict>
 </plist>
