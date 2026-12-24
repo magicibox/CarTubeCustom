@@ -17,16 +17,7 @@ enum DebugLogger {
         NSSetUncaughtExceptionHandler { ex in
             DebugLogger.log("EXCEPTION: \(ex.name.rawValue) \(ex.reason ?? "") \(ex.callStackSymbols.joined(separator: " | "))")
         }
-        for sig in [SIGABRT, SIGSEGV, SIGTRAP] {
-            signal(sig) { s in
-                let msg = "SIGNAL \(s)\n"
-                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                    let url = dir.appendingPathComponent("crash.log")
-                    if let data = msg.data(using: .utf8) { try? data.write(to: url) }
-                }
-                signal(s, SIG_DFL); raise(s)
-            }
-        }
+        signal(SIGABRT, SIG_DFL)
     }
 }
 
