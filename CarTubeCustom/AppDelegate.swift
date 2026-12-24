@@ -104,6 +104,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         view.addSubview(b)
         NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
         b.addAction(UIAction { [weak self] _ in self?.showLogs() }, for: .touchUpInside)
+        let signBtn = UIButton(type: .system); signBtn.setTitle("SignIn", for: .normal); signBtn.setTitleColor(.white, for: .normal); signBtn.backgroundColor = UIColor(white: 0.15, alpha: 1); signBtn.layer.cornerRadius = 8; signBtn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(signBtn); NSLayoutConstraint.activate([signBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), signBtn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), signBtn.heightAnchor.constraint(equalToConstant: 28)]); signBtn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) }, for: .touchUpInside)
         let searchBtn = UIButton(type: .system)
         searchBtn.setTitle("Search", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor(white: 0.15, alpha: 1); searchBtn.layer.cornerRadius = 8
         searchBtn.translatesAutoresizingMaskIntoConstraints = false
