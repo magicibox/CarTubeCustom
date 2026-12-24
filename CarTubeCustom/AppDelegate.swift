@@ -83,7 +83,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         view.addSubview(webView)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
         DebugLogger.log("loading youtube")
-        webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
+        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
         setupKeyboard(); setupLogsButton()
     }
 
@@ -114,9 +114,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         for (title, action) in [("Home", 0), ("Back", 1), ("Reload", 2)] {
             let btn = UIButton(type: .system); btn.setTitle(title, for: .normal); btn.setTitleColor(.white, for: .normal); btn.backgroundColor = UIColor.darkGray; btn.layer.cornerRadius = 8; btn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(btn)
             NSLayoutConstraint.activate([btn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), btn.heightAnchor.constraint(equalToConstant: 36)])
-            if action == 0 { btn.leadingAnchor.constraint(equalTo: searchBtn.trailingAnchor, constant: 8).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }, for: .touchUpInside) }
+            if action == 0 { btn.leadingAnchor.constraint(equalTo: searchBtn.trailingAnchor, constant: 8).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!)) }, for: .touchUpInside) }
             if action == 1 { btn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -140).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.goBack() }, for: .touchUpInside) }
-            if action == 2 { btn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.reload() }, for: .touchUpInside) }
+            if action == 2 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 430).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.reload() }, for: .touchUpInside) }
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor.darkGray; searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
@@ -178,7 +178,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     }
     private func doSearch() {
         let q = searchText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        webView.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=\(q)")!))
+        webView.load(URLRequest(url: URL(string: "https://www.youtube.com/results?search_query=\(q)")!))
         keyboardBar.isHidden = true
         searchLabel.isHidden = true
     }
