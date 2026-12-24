@@ -54,6 +54,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         carWindow = window
         window.rootViewController = MainCarPlayViewController()
         window.isUserInteractionEnabled = true
+        window.rootViewController?.view.isUserInteractionEnabled = true
         window.makeKeyAndVisible()
         let map = CPMapTemplate()
         interfaceController.setRootTemplate(map, animated: false, completion: nil)
@@ -68,6 +69,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
+    private var searchText = ""
+    private let searchLabel = UILabel()
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -78,6 +81,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.isUserInteractionEnabled = true
+        webView.backgroundColor = .black
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
@@ -93,6 +98,15 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         view.addSubview(b)
         NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.topAnchor, constant: 16), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
         b.addAction(UIAction { [weak self] _ in self?.showLogs() }, for: .touchUpInside)
+        let searchBtn = UIButton(type: .system)
+        searchBtn.setTitle("بحث", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor.darkGray; searchBtn.layer.cornerRadius = 8
+        searchBtn.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(searchBtn)
+        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.topAnchor, constant: 16), searchBtn.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 36)])
+        searchBtn.addAction(UIAction { [weak self] _ in self?.keyboardBar.isHidden.toggle(); if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } }, for: .touchUpInside)
+        searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor.darkGray; searchLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(searchLabel)
+        NSLayoutConstraint.activate([searchLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 60), searchLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
     }
     private func showLogs() {
         let text = UserDefaults.standard.string(forKey: DebugLogger.key) ?? "No log"
@@ -104,6 +118,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     }
     private func setupKeyboard() {
         keyboardBar.axis = .vertical
+        keyboardBar.semanticContentAttribute = .forceLeftToRight
+        keyboardBar.isHidden = true
         keyboardBar.spacing = 4
         keyboardBar.backgroundColor = UIColor.black.withAlphaComponent(0.85)
         keyboardBar.translatesAutoresizingMaskIntoConstraints = false
@@ -117,17 +133,17 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     }
     private func rebuildKeys() {
         keyboardBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let rows = arabic ? ["ضصثقفغعهخحج", "شسيبلاتنمك", "ئءؤرلاىةوزظ"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+        let rows = arabic ? ["ضصثقفغعهخحجد", "شسيبلاتنمكط", "ئءؤرلاىةوزظ"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
         for row in rows {
-            let stack = UIStackView(); stack.axis = .horizontal; stack.spacing = 4; stack.distribution = .fillEqually
+            let stack = UIStackView(); stack.semanticContentAttribute = .forceLeftToRight; stack.axis = .horizontal; stack.spacing = 4; stack.distribution = .fillEqually
             for ch in row { stack.addArrangedSubview(keyButton(String(ch))) }
             keyboardBar.addArrangedSubview(stack)
         }
         let bottom = UIStackView(); bottom.axis = .horizontal; bottom.spacing = 4; bottom.distribution = .fillEqually
         bottom.addArrangedSubview(actionButton(arabic ? "EN" : "عربي") { [weak self] in self?.arabic.toggle(); self?.rebuildKeys() })
-        bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.typeJS("document.execCommand('delete')") })
+        bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.searchText = String((self?.searchText ?? "").dropLast()); self?.searchLabel.text = self?.searchText })
         bottom.addArrangedSubview(actionButton("مسافة") { [weak self] in self?.typeText(" ") })
-        bottom.addArrangedSubview(actionButton("بحث") { [weak self] in self?.typeJS("document.activeElement&&document.activeElement.form&&document.activeElement.form.submit()") })
+        bottom.addArrangedSubview(actionButton("بحث") { [weak self] in self?.doSearch() })
         keyboardBar.addArrangedSubview(bottom)
     }
     private func keyButton(_ title: String) -> UIButton { actionButton(title) { [weak self] in self?.typeText(title) } }
@@ -142,8 +158,13 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         return b
     }
     private func typeText(_ text: String) {
-        let escaped = text.replacingOccurrences(of: "'", with: "\\'")
-        typeJS("document.execCommand('insertText',false,'\(escaped)')")
+        searchText += text
+        searchLabel.text = searchText
+    }
+    private func doSearch() {
+        let q = searchText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        webView.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=\(q)")!))
+        keyboardBar.isHidden = true
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
