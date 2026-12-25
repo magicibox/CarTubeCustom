@@ -116,7 +116,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
             toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
         } else {
-            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) })
+            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com/signin?action_handle_signin=true&app=m&hl=en&next=%2F")!)) })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
