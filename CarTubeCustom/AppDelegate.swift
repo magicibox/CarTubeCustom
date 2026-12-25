@@ -116,7 +116,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
             toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
         } else {
-            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) })
+            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.present(SignInViewController(), animated: true) })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -201,4 +201,18 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         searchLabel.isHidden = true
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
+}
+
+final class SignInViewController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad(); view.backgroundColor = .white
+        let config = WKWebViewConfiguration(); config.websiteDataStore = .default(); config.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(webView)
+        let close = UIButton(type: .system); close.setTitle("Close", for: .normal); close.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(close)
+        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        NSLayoutConstraint.activate([close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), close.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), webView.topAnchor.constraint(equalTo: close.bottomAnchor, constant: 8), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
+    }
 }
