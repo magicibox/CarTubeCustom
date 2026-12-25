@@ -259,13 +259,14 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         guard let url = URL(string: "https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=sa&q=\(q)") else { return }
         var req = URLRequest(url: url); req.setValue("CarTubeCustom/1.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
-            guard let self, let data, let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !arr.isEmpty else { return }
+            guard let self = self, let data = data else { return }
+            struct Place: Decodable { let display_name: String; let lat: String; let lon: String }
+            guard let places = try? JSONDecoder().decode([Place].self, from: data), !places.isEmpty else { return }
             DispatchQueue.main.async {
                 let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
-                for item in arr {
-                    let name = item["display_name"] as? String ?? "مكان"
-                    let lat = Double(item["lat"] as? String ?? "") ?? 0; let lon = Double(item["lon"] as? String ?? "") ?? 0
-                    alert.addAction(UIAlertAction(title: String(name.prefix(60)), style: .default) { [weak self] _ in self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon)) })
+                for place in places {
+                    let lat = Double(place.lat) ?? 0; let lon = Double(place.lon) ?? 0
+                    alert.addAction(UIAlertAction(title: String(place.display_name.prefix(60)), style: .default) { [weak self] _ in self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon)) })
                 }
                 alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel)); self.present(alert, animated: true)
             }
