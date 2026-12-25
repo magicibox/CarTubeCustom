@@ -263,12 +263,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             guard let self = self, let data = data else { return }
             guard let places = try? JSONDecoder().decode([Place].self, from: data), !places.isEmpty else { return }
             DispatchQueue.main.async {
-                let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
-                for place in places {
-                    let lat = Double(place.lat) ?? 0; let lon = Double(place.lon) ?? 0
-                    alert.addAction(UIAlertAction(title: String(place.display_name.prefix(60)), style: .default) { [weak self] _ in self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon)) })
-                }
-                alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel)); self.present(alert, animated: true)
+                let place = places[0]; let lat = Double(place.lat) ?? 0; let lon = Double(place.lon) ?? 0
+                self.mapBanner.text = String(place.display_name.prefix(40)); self.mapBanner.isHidden = false
+                self.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon))
             }
         }.resume()
     }
