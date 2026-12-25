@@ -93,7 +93,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.isUserInteractionEnabled = true
-        webView.backgroundColor = .white; webView.isOpaque = true
+        webView.backgroundColor = .white; webView.isOpaque = true; webView.overrideUserInterfaceStyle = .light
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
@@ -162,7 +162,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { let coord = locationManager.location?.coordinate; let q = coord.map { "\($0.latitude),\($0.longitude)" } ?? "24.7136,46.6753"; mapView.load(URLRequest(url: URL(string: "https://maps.google.com/maps?q=\(q)&z=15&output=embed")!)); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show { let coord = locationManager.location?.coordinate; let q = coord.map { "\($0.latitude),\($0.longitude)" } ?? "24.7136,46.6753"; mapView.loadHTMLString("<html><body style=\"margin:0;padding:0;overflow:hidden;\"><iframe width=\"100%\" height=\"100%\" frameborder=\"0\" style=\"border:0\" src=\"https://maps.google.com/maps?q=\(q)&z=15&output=embed\" allowfullscreen></iframe></body></html>", baseURL: URL(string: "https://maps.google.com")); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
     }
     private func swapMap() {
