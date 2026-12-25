@@ -93,7 +93,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.isUserInteractionEnabled = true
-        webView.backgroundColor = .white
+        webView.backgroundColor = .white; webView.isOpaque = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
@@ -108,7 +108,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web fail \(error)") }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")"); if webView === mapView { webView.evaluateJavaScript("var st=document.createElement('style');st.innerHTML='.promo-card,.app-promo,.modal-dialog,.gb_g,.app-banner{display:none!important}';document.head.appendChild(st);document.querySelectorAll('button').forEach(function(b){if(/no thanks|not now|dismiss/i.test(b.textContent))b.click();});", completionHandler: nil) } }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")") }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system); b.setTitle(title, for: .normal); b.setTitleColor(.white, for: .normal); b.backgroundColor = UIColor(white: 0.15, alpha: 1); b.layer.cornerRadius = 8; b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
         b.addAction(UIAction { _ in action() }, for: .touchUpInside); return b
@@ -140,7 +140,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         let cfg = WKWebViewConfiguration(); cfg.websiteDataStore = .default()
         mapView = WKWebView(frame: .zero, configuration: cfg)
         mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.navigationDelegate = self; mapView.uiDelegate = self; mapView.isHidden = true
-        mapView.customUserAgent = webView.customUserAgent
+        mapView.customUserAgent = webView.customUserAgent; mapView.isOpaque = true; mapView.backgroundColor = .white
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.45)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)

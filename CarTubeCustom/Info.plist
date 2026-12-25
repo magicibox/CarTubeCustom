@@ -14,11 +14,7 @@
 			<array>
 				<string>AppIcon60x60</string>
 			</array>
-			<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Location for Google Maps</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Location for Google Maps</string>
-</dict>
+		</dict>
 	</dict>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
@@ -77,5 +73,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Location for Google Maps</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Location for Google Maps</string>
 </dict>
 </plist>
