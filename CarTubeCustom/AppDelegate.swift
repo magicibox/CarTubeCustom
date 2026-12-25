@@ -64,6 +64,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+struct Place: Decodable { let display_name: String; let lat: String; let lon: String }
 final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, MKMapViewDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
@@ -260,7 +261,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         var req = URLRequest(url: url); req.setValue("CarTubeCustom/1.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
             guard let self = self, let data = data else { return }
-            struct Place: Decodable { let display_name: String; let lat: String; let lon: String }
             guard let places = try? JSONDecoder().decode([Place].self, from: data), !places.isEmpty else { return }
             DispatchQueue.main.async {
                 let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
