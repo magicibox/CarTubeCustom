@@ -3,6 +3,7 @@ import CarPlay
 import WebKit
 import AVFoundation
 import CoreLocation
+import SafariServices
 
 
 enum DebugLogger {
@@ -128,7 +129,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
             toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
         } else {
-            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) })
+            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.present(SFSafariViewController(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!), animated: true) })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -162,7 +163,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { let coord = locationManager.location?.coordinate; let q = coord.map { "\($0.latitude),\($0.longitude)" } ?? "24.7136,46.6753"; mapView.loadHTMLString("<html><body style=\"margin:0;padding:0;overflow:hidden;\"><iframe width=\"100%\" height=\"100%\" frameborder=\"0\" style=\"border:0\" src=\"https://maps.google.com/maps?q=\(q)&z=15&output=embed\" allowfullscreen></iframe></body></html>", baseURL: URL(string: "https://maps.google.com")); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show { let coord = locationManager.location?.coordinate; let lat = coord?.latitude ?? 24.7136; let lon = coord?.longitude ?? 46.6753; mapView.loadHTMLString("<html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\"><script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script><style>html,body,#m{margin:0;height:100%}</style></head><body><div id=\"m\"></div><script>var map=L.map('m').setView([\(lat),\(lon)],15);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);L.marker([\(lat),\(lon)]).addTo(map);</script></body></html>", baseURL: URL(string: "https://unpkg.com")); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
     }
     private func swapMap() {
