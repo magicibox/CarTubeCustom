@@ -95,7 +95,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webView.isUserInteractionEnabled = true
         webView.backgroundColor = .white; webView.isOpaque = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
@@ -140,7 +139,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         let cfg = WKWebViewConfiguration(); cfg.websiteDataStore = .default()
         mapView = WKWebView(frame: .zero, configuration: cfg)
         mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.navigationDelegate = self; mapView.uiDelegate = self; mapView.isHidden = true
-        mapView.customUserAgent = webView.customUserAgent; mapView.isOpaque = true; mapView.backgroundColor = .white
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.45)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
@@ -164,7 +162,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps")!)); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show { let coord = locationManager.location?.coordinate; let q = coord.map { "\($0.latitude),\($0.longitude)" } ?? "24.7136,46.6753"; mapView.load(URLRequest(url: URL(string: "https://maps.google.com/maps?q=\(q)&z=15&output=embed")!)); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
     }
     private func swapMap() {
@@ -261,7 +259,6 @@ final class SignInViewController: UIViewController {
         super.viewDidLoad(); view.backgroundColor = .white
         let config = WKWebViewConfiguration(); config.websiteDataStore = .default(); config.allowsInlineMediaPlayback = true
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         webView.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(webView)
         let close = UIButton(type: .system); close.setTitle("Close", for: .normal); close.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(close)
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
