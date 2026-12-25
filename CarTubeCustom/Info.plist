@@ -16,6 +16,8 @@
 			</array>
 			<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Location for Google Maps</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Location for Google Maps</string>
 </dict>
 	</dict>
 	<key>CFBundleIdentifier</key>
