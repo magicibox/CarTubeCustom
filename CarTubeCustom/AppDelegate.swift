@@ -2,6 +2,7 @@ import UIKit
 import CarPlay
 import WebKit
 import AVFoundation
+import CoreLocation
 
 
 enum DebugLogger {
@@ -61,7 +62,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
@@ -69,6 +70,14 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     private let searchLabel = UILabel()
     private let isCarPlay: Bool
     private let toolbar = UIStackView()
+    private var mapView: WKWebView!
+    private var mapWidth: NSLayoutConstraint!
+    private var webLeadingFull: NSLayoutConstraint!
+    private var webLeadingSplit: NSLayoutConstraint!
+    private var mapSwapped = false
+    private let locationManager = CLLocationManager()
+    private let mapBanner = UILabel()
+    private var mapControls: UIStackView!
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -88,7 +97,10 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
-        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        setupMap(); setupScrollButtons()
+        if !isCarPlay { locationManager.requestWhenInUseAuthorization() }
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
@@ -107,6 +119,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) })
+        let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn)
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
             toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in self?.webView.reload() })
@@ -123,6 +136,46 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         view.addSubview(searchLabel)
         NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
     }
+    private func setupMap() {
+        let cfg = WKWebViewConfiguration(); cfg.websiteDataStore = .default()
+        mapView = WKWebView(frame: .zero, configuration: cfg)
+        mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.navigationDelegate = self; mapView.uiDelegate = self; mapView.isHidden = true
+        mapView.customUserAgent = webView.customUserAgent
+        view.addSubview(mapView)
+        mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.35)
+        webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
+        NSLayoutConstraint.activate([mapView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor), mapView.leadingAnchor.constraint(equalTo: view.leadingAnchor), mapWidth])
+        mapBanner.text = "فعّل الموقع من الآيفون"; mapBanner.textColor = .white; mapBanner.backgroundColor = UIColor.black.withAlphaComponent(0.7); mapBanner.textAlignment = .center; mapBanner.isUserInteractionEnabled = false; mapBanner.isHidden = true; mapBanner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(mapBanner)
+        NSLayoutConstraint.activate([mapBanner.topAnchor.constraint(equalTo: mapView.topAnchor), mapBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), mapBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), mapBanner.heightAnchor.constraint(equalToConstant: 28)])
+        mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(mapControls)
+        NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
+        mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
+        mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
+    }
+    private func setupScrollButtons() {
+        let up = makeButton("^") { [weak self] in self?.webView.scrollView.setContentOffset(CGPoint(x: 0, y: max(0, (self?.webView.scrollView.contentOffset.y ?? 0) - 300)), animated: true) }
+        let down = makeButton("v") { [weak self] in self?.webView.scrollView.setContentOffset(CGPoint(x: 0, y: (self?.webView.scrollView.contentOffset.y ?? 0) + 300), animated: true) }
+        for (b, c) in [(up, -70.0), (down, -20.0)] { b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); NSLayoutConstraint.activate([b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), b.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: c), b.widthAnchor.constraint(equalToConstant: 36), b.heightAnchor.constraint(equalToConstant: 36)]) }
+    }
+    private func toggleMap() {
+        let show = mapView.isHidden
+        mapView.isHidden = !show; mapControls.isHidden = !show
+        webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
+        mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
+        if show { mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps")!)); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        view.layoutIfNeeded()
+    }
+    private func swapMap() {
+        mapSwapped.toggle(); mapWidth.isActive = false
+        mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: mapSwapped ? 0.65 : 0.35); mapWidth.isActive = true; view.layoutIfNeeded()
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let scheme = navigationAction.request.url?.scheme, scheme != "http", scheme != "https", scheme != "about" { decisionHandler(.cancel); return }
+        decisionHandler(.allow)
+    }
+    func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.grant) }
     private func addFavorite() {
         guard let u = webView.url?.absoluteString else { return }
         var favs = UserDefaults.standard.stringArray(forKey: "favs") ?? []
@@ -213,6 +266,6 @@ final class SignInViewController: UIViewController {
         let close = UIButton(type: .system); close.setTitle("Close", for: .normal); close.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(close)
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         NSLayoutConstraint.activate([close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), close.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), webView.topAnchor.constraint(equalTo: close.bottomAnchor, constant: 8), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        webView.load(URLRequest(url: URL(string: "https://m.youtube.com/account")!))
+        webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!))
     }
 }
