@@ -16,15 +16,19 @@ jobs:
         run: xcodegen generate
       - name: Build unsigned
         run: |
-          xcodebuild clean build -project CarTubeCustom.xcodeproj -scheme CarTubeCustom -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          set -o pipefail
+          xcodebuild clean build -project CarTubeCustom.xcodeproj -scheme CarTubeCustom -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
       - name: Package IPA
+        if: success()
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/CarTubeCustom.app Payload/
           ldid -SCarTubeCustom/CarPlay.entitlements Payload/CarTubeCustom.app/CarTubeCustom
           zip -r CarTubeCustom.ipa Payload
       - name: Publish release
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0 CarTubeCustom.ipa --title v1.0.0 --notes build || gh release upload v1.0.0 CarTubeCustom.ipa --clobber
+          gh release create v1.0.0 build.log --title v1.0.0 --notes build || gh release upload v1.0.0 build.log --clobber
+          if [ -f CarTubeCustom.ipa ]; then gh release upload v1.0.0 CarTubeCustom.ipa --clobber; fi
