@@ -41,7 +41,7 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         DebugLogger.log("phone scene willConnect")
         guard let ws = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: ws)
-        w.rootViewController = MainCarPlayViewController()
+        w.rootViewController = MainCarPlayViewController(isCarPlay: false)
         w.makeKeyAndVisible()
         window = w
     }
@@ -53,7 +53,7 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
         DebugLogger.log("carplay window scene willConnect")
         guard let ws = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: ws)
-        w.rootViewController = MainCarPlayViewController()
+        w.rootViewController = MainCarPlayViewController(isCarPlay: true)
         w.isUserInteractionEnabled = true
         w.rootViewController?.view.isUserInteractionEnabled = true
         w.makeKeyAndVisible()
@@ -67,7 +67,10 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     private var arabic = true
     private var searchText = ""
     private let searchLabel = UILabel()
-    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if view.window?.windowScene?.session.role.rawValue.contains("CarPlay") == true { view.subviews.forEach { if ["Logs","SignIn"].contains(($0 as? UIButton)?.title(for: .normal) ?? "") { $0.isHidden = true } } } }
+    private let isCarPlay: Bool
+    private let toolbar = UIStackView()
+    init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -85,7 +88,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         view.addSubview(webView)
-        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
         setupKeyboard(); setupLogsButton()
@@ -94,38 +97,48 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web fail \(error)") }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")") }
+    private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
+        let b = UIButton(type: .system); b.setTitle(title, for: .normal); b.setTitleColor(.white, for: .normal); b.backgroundColor = UIColor(white: 0.15, alpha: 1); b.layer.cornerRadius = 8; b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
+        b.addAction(UIAction { _ in action() }, for: .touchUpInside); return b
+    }
     private func setupLogsButton() {
-        let b = UIButton(type: .system)
-        b.setTitle("Logs", for: .normal)
-        b.setTitleColor(.white, for: .normal)
-        b.backgroundColor = UIColor(white: 0.15, alpha: 1)
-        b.layer.cornerRadius = 8
-        b.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(b)
-        NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16), b.heightAnchor.constraint(equalToConstant: 36)])
-        b.addAction(UIAction { [weak self] _ in self?.showLogs() }, for: .touchUpInside)
-        let signBtn = UIButton(type: .system); signBtn.setTitle("SignIn", for: .normal); signBtn.setTitleColor(.white, for: .normal); signBtn.backgroundColor = UIColor(white: 0.15, alpha: 1); signBtn.layer.cornerRadius = 8; signBtn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(signBtn); NSLayoutConstraint.activate([signBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), signBtn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), signBtn.heightAnchor.constraint(equalToConstant: 28)]); signBtn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) }, for: .touchUpInside)
-        let searchBtn = UIButton(type: .system)
-        searchBtn.setTitle("Search", for: .normal); searchBtn.setTitleColor(.white, for: .normal); searchBtn.backgroundColor = UIColor(white: 0.15, alpha: 1); searchBtn.layer.cornerRadius = 8
-        searchBtn.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(searchBtn)
-        NSLayoutConstraint.activate([searchBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), searchBtn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchBtn.heightAnchor.constraint(equalToConstant: 28)])
-        searchBtn.addAction(UIAction { [weak self] _ in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } }, for: .touchUpInside)
-        for (title, action) in [("Home", 0), ("Back", 1), ("Reload", 2), ("Prev", 3), ("Next", 4), ("AddFav", 5), ("Favs", 6), ("DelFav", 7)] {
-            let btn = UIButton(type: .system); btn.setTitle(title, for: .normal); btn.setTitleColor(.white, for: .normal); btn.backgroundColor = UIColor(white: 0.15, alpha: 1); btn.layer.cornerRadius = 8; btn.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(btn)
-            NSLayoutConstraint.activate([btn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), btn.heightAnchor.constraint(equalToConstant: 28)])
-            if action == 0 { btn.leadingAnchor.constraint(equalTo: searchBtn.trailingAnchor, constant: 8).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }, for: .touchUpInside) }
-            if action == 1 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 190).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.goBack() }, for: .touchUpInside) }
-            if action == 2 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 260).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.reload() }, for: .touchUpInside) }
-            if action == 3 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 330).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.evaluateJavaScript("history.back()", completionHandler: nil) }, for: .touchUpInside) }
-            if action == 4 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 400).isActive = true; btn.addAction(UIAction { [weak self] _ in self?.webView.evaluateJavaScript("var links=[].slice.call(document.querySelectorAll('a[href*=watch]')); if(links.length>1)links[1].click(); else if(links.length)links[0].click();", completionHandler: nil) }, for: .touchUpInside) }
-            if action == 7 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 460).isActive = true; btn.addAction(UIAction { [weak self] _ in var favs = UserDefaults.standard.stringArray(forKey: "favs") ?? []; let alert = UIAlertController(title: "Delete Favorite", message: nil, preferredStyle: .alert); for f in favs { alert.addAction(UIAlertAction(title: f.components(separatedBy: "|").first ?? f, style: .destructive) { _ in favs.removeAll { $0 == f }; UserDefaults.standard.set(favs, forKey: "favs") }) }; alert.addAction(UIAlertAction(title: "Close", style: .cancel)); self?.present(alert, animated: true) }, for: .touchUpInside) }
-            if action == 6 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 530).isActive = true; btn.addAction(UIAction { [weak self] _ in let favs = UserDefaults.standard.stringArray(forKey: "favs") ?? []; let alert = UIAlertController(title: "Favorites", message: favs.isEmpty ? "Empty" : nil, preferredStyle: .alert); for f in favs { alert.addAction(UIAlertAction(title: f.components(separatedBy: "|").first ?? f, style: .default) { _ in if let url = URL(string: f.components(separatedBy: "|").last ?? f) { self?.webView.load(URLRequest(url: url)) } }) }; alert.addAction(UIAlertAction(title: "Close", style: .cancel)); self?.present(alert, animated: true) }, for: .touchUpInside) }
-            if action == 5 { btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 460).isActive = true; btn.addAction(UIAction { [weak self] _ in if let u = self?.webView.url?.absoluteString { var favs = UserDefaults.standard.stringArray(forKey: "favs") ?? []; if !favs.contains(u) { favs.append((self?.webView.title ?? "Video") + "|" + u); UserDefaults.standard.set(favs, forKey: "favs") }; let alert = UIAlertController(title: "Favorites", message: favs.joined(separator: "\n"), preferredStyle: .alert); alert.addAction(UIAlertAction(title: "Open Last", style: .default) { _ in if let last = favs.last, let url = URL(string: last) { self?.webView.load(URLRequest(url: url)) } }); alert.addAction(UIAlertAction(title: "Close", style: .cancel)); self?.present(alert, animated: true) } }, for: .touchUpInside) }
+        toolbar.axis = .horizontal; toolbar.spacing = 4; toolbar.distribution = .fillEqually; toolbar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(toolbar)
+        NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
+        toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
+        toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) })
+        if isCarPlay {
+            toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
+            toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in self?.webView.reload() })
+            toolbar.addArrangedSubview(makeButton("Prev") { [weak self] in self?.webView.evaluateJavaScript("history.back()", completionHandler: nil) })
+            toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var links=[].slice.call(document.querySelectorAll('a[href*=watch]')); if(links.length>1)links[1].click(); else if(links.length)links[0].click();", completionHandler: nil) })
+            toolbar.addArrangedSubview(makeButton("AddFav") { [weak self] in self?.addFavorite() })
+            toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
+            toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
+        } else {
+            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) })
+            toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
         NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
+    }
+    private func addFavorite() {
+        guard let u = webView.url?.absoluteString else { return }
+        var favs = UserDefaults.standard.stringArray(forKey: "favs") ?? []
+        if !favs.contains(where: { ($0.components(separatedBy: "|").last ?? $0) == u }) { favs.append((webView.title ?? "Video") + "|" + u); UserDefaults.standard.set(favs, forKey: "favs") }
+        showFavorites(delete: false)
+    }
+    private func showFavorites(delete: Bool) {
+        var favs = UserDefaults.standard.stringArray(forKey: "favs") ?? []
+        let alert = UIAlertController(title: delete ? "Delete Favorite" : "Favorites", message: favs.isEmpty ? "Empty" : nil, preferredStyle: .alert)
+        for f in favs {
+            alert.addAction(UIAlertAction(title: f.components(separatedBy: "|").first ?? f, style: delete ? .destructive : .default) { [weak self] _ in
+                if delete { favs.removeAll { $0 == f }; UserDefaults.standard.set(favs, forKey: "favs") }
+                else if let url = URL(string: f.components(separatedBy: "|").last ?? f) { self?.webView.load(URLRequest(url: url)) }
+            })
+        }
+        alert.addAction(UIAlertAction(title: "Close", style: .cancel)); present(alert, animated: true)
     }
     private func showLogs() {
         let text = UserDefaults.standard.string(forKey: DebugLogger.key) ?? "No log"
