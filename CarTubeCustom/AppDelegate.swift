@@ -88,9 +88,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.defaultWebpagePreferences.preferredContentMode = .mobile
+        if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
         let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-        config.userContentController.addUserScript(script)
+        if isCarPlay { config.userContentController.addUserScript(script) }
         webView = WKWebView(frame: .zero, configuration: config)
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
@@ -120,7 +120,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) })
-        if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&v.requestFullscreen)v.requestFullscreen();var b=document.querySelector('.ytp-fullscreen-button');if(b)b.click();", completionHandler: nil) }) }
+        if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000;z-index:99999';v.play();}", completionHandler: nil) }) }
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
             toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in self?.webView.reload() })
@@ -130,7 +130,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
             toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
         } else {
-            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.present(SFSafariViewController(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!), animated: true) })
+            toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!)) })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -139,7 +139,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     }
     private func setupMap() {
         mapView = MKMapView(frame: .zero)
-        mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.delegate = self; mapView.isHidden = true; mapView.showsUserLocation = true; mapView.userTrackingMode = .followWithHeading
+        mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.delegate = self; mapView.isHidden = true; mapView.showsUserLocation = true; mapView.userTrackingMode = .followWithHeading; mapView.overrideUserInterfaceStyle = .light; mapView.mapType = .standard
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.30)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
@@ -164,7 +164,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { locationManager.startUpdatingLocation(); view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false) } view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
     }
     private func swapMap() {
@@ -256,16 +256,24 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     }
     private func routeTo(_ query: String) {
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let url = URL(string: "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=sa&q=\(q)") else { return }
+        guard let url = URL(string: "https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=sa&q=\(q)") else { return }
         var req = URLRequest(url: url); req.setValue("CarTubeCustom/1.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
-            guard let self, let data, let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], let first = arr.first,
-                  let lat = Double(first["lat"] as? String ?? ""), let lon = Double(first["lon"] as? String ?? "") else { return }
-            self.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            guard let self, let data, let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !arr.isEmpty else { return }
+            DispatchQueue.main.async {
+                let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
+                for item in arr {
+                    let name = item["display_name"] as? String ?? "مكان"
+                    alert.addAction(UIAlertAction(title: String(name.prefix(60)), style: .default) { [weak self] _ in
+                        if let lat = Double(item["lat"] as? String ?? ""), let lon = Double(item["lon"] as? String ?? "") { self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon)) }
+                    })
+                }
+                alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel)); self.present(alert, animated: true)
+            }
         }.resume()
     }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
-        let start = locationManager.location?.coordinate ?? CLLocationCoordinate2D(latitude: 24.7136, longitude: 46.6753)
+        guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "بانتظار موقع GPS"; self.mapBanner.isHidden = false }; return }
         guard let url = URL(string: "https://router.project-osrm.org/route/v1/driving/\(start.longitude),\(start.latitude);\(dest.longitude),\(dest.latitude)?overview=full&geometries=geojson") else { return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
