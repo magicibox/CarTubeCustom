@@ -264,9 +264,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                 let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
                 for item in arr {
                     let name = item["display_name"] as? String ?? "مكان"
-                    alert.addAction(UIAlertAction(title: String(name.prefix(60)), style: .default) { [weak self] _ in
-                        if let lat = Double(item["lat"] as? String ?? ""), let lon = Double(item["lon"] as? String ?? "") { self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon)) }
-                    })
+                    let lat = Double(item["lat"] as? String ?? "") ?? 0; let lon = Double(item["lon"] as? String ?? "") ?? 0
+                    alert.addAction(UIAlertAction(title: String(name.prefix(60)), style: .default) { [weak self] _ in self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon)) })
                 }
                 alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel)); self.present(alert, animated: true)
             }
