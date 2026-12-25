@@ -213,6 +213,6 @@ final class SignInViewController: UIViewController {
         let close = UIButton(type: .system); close.setTitle("Close", for: .normal); close.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(close)
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
         NSLayoutConstraint.activate([close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8), close.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), webView.topAnchor.constraint(equalTo: close.bottomAnchor, constant: 8), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webView.leadingAnchor.constraint(equalTo: view.leadingAnchor), webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
+        webView.load(URLRequest(url: URL(string: "https://m.youtube.com/account")!))
     }
 }
