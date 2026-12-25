@@ -165,7 +165,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false) } view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false) }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
     }
     private func swapMap() {
@@ -263,9 +263,12 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             guard let self = self, let data = data else { return }
             guard let places = try? JSONDecoder().decode([Place].self, from: data), !places.isEmpty else { return }
             DispatchQueue.main.async {
-                let place = places[0]; let lat = Double(place.lat) ?? 0; let lon = Double(place.lon) ?? 0
-                self.mapBanner.text = String(place.display_name.prefix(40)); self.mapBanner.isHidden = false
-                self.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon))
+                let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
+                for place in places { alert.addAction(UIAlertAction(title: String(place.display_name.prefix(60)), style: .default) { _ in
+                    self.fetchRoute(to: CLLocationCoordinate2D(latitude: Double(place.lat) ?? 0, longitude: Double(place.lon) ?? 0))
+                }) }
+                alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
+                self.present(alert, animated: true)
             }
         }.resume()
     }
