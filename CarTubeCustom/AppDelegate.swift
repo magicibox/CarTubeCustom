@@ -174,7 +174,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","SignIn":"person.crop.circle","Logs":"doc.text"]
+        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text"]
         var cfg = UIButton.Configuration.filled(); cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
         if let icon = icons[title] { cfg.image = UIImage(systemName: icon) } else { cfg.title = title }
         let b = UIButton(configuration: cfg); b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
@@ -218,6 +218,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
         mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.keyboardBar.isHidden = false; self?.searchLabel.isHidden = false; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
+        mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Places") { [weak self] in self?.showPlaces() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
     }
@@ -365,13 +366,25 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             completer.region = MKCoordinateRegion(center: c, latitudinalMeters: 20000, longitudinalMeters: 20000)
         }
         directResults = []
+        let categories: [String: MKPointOfInterestCategory] = ["مطعم": .restaurant, "محطة": .gasStation, "صيدلية": .pharmacy, "مقهى": .cafe, "كافيه": .cafe, "مستشفى": .hospital, "فندق": .hotel, "بنك": .bank, "مدرسة": .school]
+        if let cat = categories[query.trimmingCharacters(in: .whitespaces)], let c = locationManager.location?.coordinate {
+            let poiReq = MKLocalPointsOfInterestRequest(center: c, radius: 5000)
+            poiReq.pointOfInterestFilter = MKPointOfInterestFilter(including: [cat])
+            MKLocalSearch(request: poiReq).start { [weak self] resp, _ in
+                guard let self = self else { return }
+                self.directResults = (resp?.mapItems ?? []).map { item in
+                    let km = (self.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
+                    return ("\(item.name ?? query) — \(item.placemark.thoroughfare ?? "")", item.placemark.coordinate, km)
+                }
+            }
+        }
         let req = MKLocalSearch.Request(); req.naturalLanguageQuery = query; req.resultTypes = [.pointOfInterest, .address]
         if let c = locationManager.location?.coordinate { req.region = MKCoordinateRegion(center: c, latitudinalMeters: 30000, longitudinalMeters: 30000) }
         MKLocalSearch(request: req).start { [weak self] resp, _ in
             guard let self = self else { return }
             self.directResults = (resp?.mapItems ?? []).map { item in
                 let km = (self.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
-                return (item.name ?? query, item.placemark.coordinate, km)
+                return ("\(item.name ?? query) — \(item.placemark.thoroughfare ?? item.placemark.locality ?? "")", item.placemark.coordinate, km)
             }
         }
         completer.queryFragment = query
@@ -388,7 +401,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             MKLocalSearch(request: MKLocalSearch.Request(completion: r)).start { [weak self] resp, _ in
                 if let item = resp?.mapItems.first {
                     let km = (self?.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
-                    resolved.append((r.title, item.placemark.coordinate, km))
+                    resolved.append(("\(r.title) — \(item.placemark.thoroughfare ?? r.subtitle)", item.placemark.coordinate, km))
                 }
                 group.leave()
             }
