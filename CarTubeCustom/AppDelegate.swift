@@ -64,8 +64,59 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
+
+final class TileMapView: UIView {
+    var center = CLLocationCoordinate2D(latitude: 24.7136, longitude: 46.6753)
+    var route: [CLLocationCoordinate2D] = []
+    private var tiles: [String: UIImage] = [:]
+    private let zoom = 14
+    override init(frame: CGRect) { super.init(frame: frame); backgroundColor = UIColor(red: 0.93, green: 0.91, blue: 0.85, alpha: 1); contentMode = .redraw }
+    required init?(coder: NSCoder) { fatalError() }
+    func setCenter(_ c: CLLocationCoordinate2D) { center = c; loadTiles(); setNeedsDisplay() }
+    override func layoutSubviews() { super.layoutSubviews(); loadTiles() }
+    private func worldPoint(_ c: CLLocationCoordinate2D) -> CGPoint {
+        let n = pow(2.0, Double(zoom)) * 256.0
+        let x = (c.longitude + 180.0) / 360.0 * n
+        let lat = c.latitude * Double.pi / 180.0
+        let y = (1.0 - log(tan(lat) + 1.0 / cos(lat)) / Double.pi) / 2.0 * n
+        return CGPoint(x: x, y: y)
+    }
+    private func loadTiles() {
+        guard bounds.width > 0 else { return }
+        let cp = worldPoint(center)
+        let tx = Int(cp.x / 256), ty = Int(cp.y / 256)
+        for dx in -2...2 { for dy in -3...3 {
+            let x = tx + dx, y = ty + dy, key = "\(zoom)/\(x)/\(y)"
+            if tiles[key] != nil { continue }
+            tiles[key] = UIImage()
+            guard let url = URL(string: "https://tile.openstreetmap.org/\(key).png") else { continue }
+            var req = URLRequest(url: url); req.setValue("CarTubeCustom/1.0", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+                guard let data = data, let img = UIImage(data: data) else { return }
+                DispatchQueue.main.async { self?.tiles[key] = img; self?.setNeedsDisplay() }
+            }.resume()
+        } }
+    }
+    override func draw(_ rect: CGRect) {
+        let cp = worldPoint(center)
+        let origin = CGPoint(x: bounds.midX - cp.x, y: bounds.midY - cp.y)
+        for (key, img) in tiles where img.size.width > 0 {
+            let parts = key.split(separator: "/").map { Int($0) ?? 0 }
+            img.draw(in: CGRect(x: origin.x + CGFloat(parts[1] * 256), y: origin.y + CGFloat(parts[2] * 256), width: 256, height: 256))
+        }
+        if route.count > 1 {
+            let path = UIBezierPath()
+            for (i, c) in route.enumerated() { let wp = worldPoint(c); let pt = CGPoint(x: origin.x + wp.x, y: origin.y + wp.y); if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) } }
+            UIColor.systemBlue.setStroke(); path.lineWidth = 5; path.stroke()
+        }
+        let dot = CGRect(x: bounds.midX - 9, y: bounds.midY - 9, width: 18, height: 18)
+        UIColor.systemBlue.setFill(); UIBezierPath(ovalIn: dot).fill()
+        UIColor.white.setStroke(); let ring = UIBezierPath(ovalIn: dot); ring.lineWidth = 3; ring.stroke()
+    }
+}
+
 struct Place: Decodable { let display_name: String; let lat: String; let lon: String }
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, MKMapViewDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
@@ -73,7 +124,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let searchLabel = UILabel()
     private let isCarPlay: Bool
     private let toolbar = UIStackView()
-    private var mapView: MKMapView!
+    private var mapView: TileMapView!
     private var mapWidth: NSLayoutConstraint!
     private var webLeadingFull: NSLayoutConstraint!
     private var webLeadingSplit: NSLayoutConstraint!
@@ -101,7 +152,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        setupMap(); setupScrollButtons()
+        setupMap(); setupScrollButtons(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest
         if !isCarPlay { locationManager.requestWhenInUseAuthorization(); locationManager.startUpdatingLocation() }
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
@@ -139,8 +190,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
     }
     private func setupMap() {
-        mapView = MKMapView(frame: .zero)
-        mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.delegate = self; mapView.isHidden = true; mapView.showsUserLocation = true; mapView.userTrackingMode = .none; mapView.setRegion(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 24.7136, longitude: 46.6753), latitudinalMeters: 5000, longitudinalMeters: 5000), animated: false); mapView.overrideUserInterfaceStyle = .light; mapView.mapType = .standard
+        mapView = TileMapView(frame: .zero)
+        mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.isHidden = true
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.30)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
@@ -165,7 +216,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 2000, longitudinalMeters: 2000), animated: false); mapView.userTrackingMode = .followWithHeading }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setCenter(c) }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
     }
     private func swapMap() {
@@ -274,23 +325,28 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
         guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "بانتظار موقع GPS"; self.mapBanner.isHidden = false }; return }
-        guard let url = URL(string: "https://router.project-osrm.org/route/v1/driving/\(start.longitude),\(start.latitude);\(dest.longitude),\(dest.latitude)?overview=full&geometries=geojson") else { return }
+        guard let url = URL(string: "https://router.project-osrm.org/route/v1/driving/\(start.longitude),\(start.latitude);\(dest.longitude),\(dest.latitude)?overview=full&geometries=geojson&steps=true") else { return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let routes = obj["routes"] as? [[String: Any]], let route = routes.first,
                   let geom = route["geometry"] as? [String: Any], let coords = geom["coordinates"] as? [[Double]] else { return }
             let pts = coords.map { CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) }
             let dist = (route["distance"] as? Double ?? 0) / 1000; let mins = Int((route["duration"] as? Double ?? 0) / 60)
+            var arrow = "⬆️"
+            if let legs = route["legs"] as? [[String: Any]], let steps = legs.first?["steps"] as? [[String: Any]], steps.count > 1,
+               let man = steps[1]["maneuver"] as? [String: Any], let mod = man["modifier"] as? String {
+                if mod.contains("left") { arrow = "⬅️" } else if mod.contains("right") { arrow = "➡️" }
+            }
             DispatchQueue.main.async {
-                self.mapView.removeOverlays(self.mapView.overlays)
-                self.mapView.addOverlay(MKPolyline(coordinates: pts, count: pts.count))
-                self.mapBanner.text = String(format: "%.1f كم • %d دقيقة", dist, mins); self.mapBanner.isHidden = false
+                
+                self.mapView.route = pts; self.mapView.setNeedsDisplay()
+                self.mapBanner.text = String(format: "%@ %.1f كم • %d دقيقة", arrow, dist, mins); self.mapBanner.isHidden = false
                 self.view.bringSubviewToFront(self.mapBanner)
             }
         }.resume()
     }
-    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-        let r = MKPolylineRenderer(overlay: overlay); r.strokeColor = .systemBlue; r.lineWidth = 5; return r
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if let c = locations.last?.coordinate, !mapView.isHidden { mapView.setCenter(c) }
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
