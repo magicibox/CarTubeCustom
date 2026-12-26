@@ -18,6 +18,17 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild clean build -project CarTubeCustom.xcodeproj -scheme CarTubeCustom -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+      - name: Simulator screenshot
+        if: always()
+        run: |
+          xcodebuild build -project CarTubeCustom.xcodeproj -scheme CarTubeCustom -configuration Debug -sdk iphonesimulator -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO >> build.log 2>&1 || true
+          DEVICE=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b || true
+          xcrun simctl install "$DEVICE" simbuild/Build/Products/Debug-iphonesimulator/CarTubeCustom.app || true
+          xcrun simctl launch "$DEVICE" com.local.cartubecustom -showMap || true
+          sleep 15
+          xcrun simctl io "$DEVICE" screenshot screenshot.png || true
       - name: Package IPA
         if: success()
         run: |
@@ -31,4 +42,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create v1.0.0 build.log --title v1.0.0 --notes build || gh release upload v1.0.0 build.log --clobber
+          if [ -f screenshot.png ]; then gh release upload v1.0.0 screenshot.png --clobber; fi
           if [ -f CarTubeCustom.ipa ]; then gh release upload v1.0.0 CarTubeCustom.ipa --clobber; fi
