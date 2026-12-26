@@ -132,6 +132,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let locationManager = CLLocationManager()
     private let mapBanner = UILabel()
     private var mapControls: UIStackView!
+    private var steps: [(CLLocationCoordinate2D, String, String)] = []
+    private var lastDest: (String, CLLocationCoordinate2D)?
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -196,14 +198,15 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.30)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
         NSLayoutConstraint.activate([mapView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor), mapView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), mapWidth])
-        mapBanner.text = "فعّل الموقع من الآيفون"; mapBanner.textColor = .white; mapBanner.backgroundColor = UIColor.black.withAlphaComponent(0.7); mapBanner.textAlignment = .center; mapBanner.isUserInteractionEnabled = false; mapBanner.isHidden = true; mapBanner.translatesAutoresizingMaskIntoConstraints = false
+        mapBanner.text = "فعّل الموقع من الآيفون"; mapBanner.textColor = .white; mapBanner.backgroundColor = UIColor.black.withAlphaComponent(0.7); mapBanner.textAlignment = .center; mapBanner.numberOfLines = 2; mapBanner.font = .boldSystemFont(ofSize: 17); mapBanner.isUserInteractionEnabled = false; mapBanner.isHidden = true; mapBanner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapBanner)
-        NSLayoutConstraint.activate([mapBanner.topAnchor.constraint(equalTo: mapView.topAnchor), mapBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), mapBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), mapBanner.heightAnchor.constraint(equalToConstant: 28)])
+        NSLayoutConstraint.activate([mapBanner.topAnchor.constraint(equalTo: mapView.topAnchor), mapBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), mapBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), mapBanner.heightAnchor.constraint(equalToConstant: 48)])
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
         mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.keyboardBar.isHidden = false; self?.searchLabel.isHidden = false; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
+        mapControls.addArrangedSubview(makeButton("Places") { [weak self] in self?.showPlaces() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
     }
     private func setupScrollButtons() {
@@ -218,6 +221,43 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setCenter(c) }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
+        if show { fillVideo() }
+    }
+    private func fillVideo() {
+        webView.evaluateJavaScript("var v=document.querySelector('video');if(v){document.body.style.background='#000';v.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;background:#000;z-index:99999';}", completionHandler: nil)
+    }
+    private func showPlaces() {
+        var places = UserDefaults.standard.stringArray(forKey: "mapPlaces") ?? []
+        let alert = UIAlertController(title: "أماكني المفضلة", message: places.isEmpty ? "لا أماكن محفوظة" : nil, preferredStyle: .alert)
+        for entry in places {
+            let parts = entry.components(separatedBy: "|")
+            alert.addAction(UIAlertAction(title: parts.first ?? entry, style: .default) { [weak self] _ in
+                if parts.count == 3, let lat = Double(parts[1]), let lon = Double(parts[2]) {
+                    self?.lastDest = (parts[0], CLLocationCoordinate2D(latitude: lat, longitude: lon))
+                    self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon))
+                }
+            })
+        }
+        if let last = lastDest {
+            alert.addAction(UIAlertAction(title: "➕ حفظ: \(last.0)", style: .default) { _ in
+                let entry = "\(last.0)|\(last.1.latitude)|\(last.1.longitude)"
+                if !places.contains(entry) { places.append(entry); UserDefaults.standard.set(places, forKey: "mapPlaces") }
+            })
+        }
+        if !places.isEmpty {
+            alert.addAction(UIAlertAction(title: "🗑 حذف مكان", style: .destructive) { [weak self] _ in
+                let del = UIAlertController(title: "حذف", message: nil, preferredStyle: .alert)
+                for entry in places {
+                    del.addAction(UIAlertAction(title: entry.components(separatedBy: "|").first ?? entry, style: .destructive) { _ in
+                        places.removeAll { $0 == entry }; UserDefaults.standard.set(places, forKey: "mapPlaces")
+                    })
+                }
+                del.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
+                self?.present(del, animated: true)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
+        present(alert, animated: true)
     }
     private func swapMap() {
         mapSwapped.toggle(); mapWidth.isActive = false
@@ -329,7 +369,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                     let km = (here?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
                     let title = String(format: "%@ • %.1f كم", item.name ?? "مكان", km)
                     alert.addAction(UIAlertAction(title: title, style: .default) { _ in
-                        self.fetchRoute(to: item.placemark.coordinate)
+                        self.lastDest = (item.name ?? "مكان", item.placemark.coordinate); self.fetchRoute(to: item.placemark.coordinate)
                     })
                 }
                 alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
@@ -346,21 +386,39 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                   let geom = route["geometry"] as? [String: Any], let coords = geom["coordinates"] as? [[Double]] else { return }
             let pts = coords.map { CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) }
             let dist = (route["distance"] as? Double ?? 0) / 1000; let mins = Int((route["duration"] as? Double ?? 0) / 60)
-            var arrow = "⬆️"
-            if let legs = route["legs"] as? [[String: Any]], let steps = legs.first?["steps"] as? [[String: Any]], steps.count > 1,
-               let man = steps[1]["maneuver"] as? [String: Any], let mod = man["modifier"] as? String {
-                if mod.contains("left") { arrow = "⬅️" } else if mod.contains("right") { arrow = "➡️" }
+            var parsed: [(CLLocationCoordinate2D, String, String)] = []
+            if let legs = route["legs"] as? [[String: Any]], let rawSteps = legs.first?["steps"] as? [[String: Any]] {
+                for st in rawSteps {
+                    if let man = st["maneuver"] as? [String: Any], let loc = man["location"] as? [Double], loc.count == 2 {
+                        parsed.append((CLLocationCoordinate2D(latitude: loc[1], longitude: loc[0]), man["modifier"] as? String ?? "straight", st["name"] as? String ?? ""))
+                    }
+                }
             }
             DispatchQueue.main.async {
                 
-                self.mapView.route = pts; self.mapView.setNeedsDisplay()
-                self.mapBanner.text = String(format: "%@ %.1f كم • %d دقيقة", arrow, dist, mins); self.mapBanner.isHidden = false
+                self.steps = parsed; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
+                self.mapBanner.text = String(format: "%.1f كم • %d دقيقة", dist, mins); self.mapBanner.isHidden = false
                 self.view.bringSubviewToFront(self.mapBanner)
             }
         }.resume()
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let c = locations.last?.coordinate, !mapView.isHidden { mapView.setCenter(c) }
+        if let c = locations.last?.coordinate, !mapView.isHidden { mapView.setCenter(c); updateGuidance(); fillVideo() }
+    }
+    private func updateGuidance() {
+        guard let here = locationManager.location, !steps.isEmpty else { return }
+        for step in steps.dropFirst() {
+            let d = here.distance(from: CLLocation(latitude: step.0.latitude, longitude: step.0.longitude))
+            if d > 25 {
+                let arrow = step.1.contains("left") ? "⬅️ اتجه يسارًا" : (step.1.contains("right") ? "➡️ اتجه يمينًا" : "⬆️ تابع مستقيمًا")
+                let distText = d >= 1000 ? String(format: "%.1f كم", d / 1000) : "\(Int(d)) متر"
+                mapBanner.text = "\(arrow) بعد \(distText)\n\(step.2)"
+                mapBanner.isHidden = false
+                view.bringSubviewToFront(mapBanner)
+                return
+            }
+        }
+        mapBanner.text = "🏁 وصلت إلى وجهتك"; mapBanner.isHidden = false
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
