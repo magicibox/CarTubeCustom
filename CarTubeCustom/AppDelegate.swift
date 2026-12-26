@@ -134,6 +134,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var mapControls: UIStackView!
     private let completer = MKLocalSearchCompleter()
     private var pendingQuery = ""
+    private var completerHandled = false
+    private var routeDuration = 0.0
+    private var routeDistance = 1.0
     private var steps: [(CLLocationCoordinate2D, String, String)] = []
     private var lastDest: (String, CLLocationCoordinate2D)?
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
@@ -146,7 +149,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.mediaTypesRequiringUserActionForPlayback = []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
         let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-        if isCarPlay { config.userContentController.addUserScript(script) }
         webView = WKWebView(frame: .zero, configuration: config)
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
@@ -225,7 +227,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setCenter(c) }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
-        if show { fillVideo() }
     }
     private func fillVideo() {
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v){document.body.style.background='#000';v.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;background:#000;z-index:99999';}", completionHandler: nil)
@@ -351,7 +352,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         searchLabel.isHidden = true
     }
     private func routeTo(_ query: String) {
-        pendingQuery = query
+        pendingQuery = query; completerHandled = false
         completer.delegate = self
         completer.resultTypes = [.pointOfInterest, .address]
         if let c = locationManager.location?.coordinate {
@@ -360,6 +361,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         completer.queryFragment = query
     }
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        if completerHandled { return }
+        completerHandled = true
         let results = Array(completer.results.prefix(6))
         if results.isEmpty { mapBanner.text = "لا نتائج قريبة"; mapBanner.isHidden = false; return }
         let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
@@ -402,8 +405,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             }
             DispatchQueue.main.async {
                 
-                self.steps = parsed; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
-                self.mapBanner.text = String(format: "%.1f كم • %d دقيقة", dist, mins); self.mapBanner.isHidden = false
+                self.routeDuration = route["duration"] as? Double ?? 0; self.routeDistance = max(route["distance"] as? Double ?? 1, 1); self.steps = parsed; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
+                self.mapBanner.text = String(format: "%.1f km • %d min", dist, mins); self.mapBanner.isHidden = false
                 self.view.bringSubviewToFront(self.mapBanner)
             }
         }.resume()
@@ -416,16 +419,17 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         for step in steps.dropFirst() {
             let d = here.distance(from: CLLocation(latitude: step.0.latitude, longitude: step.0.longitude))
             if d > 25 {
-                let arrow = step.1.contains("left") ? "⬅️ اتجه يسارًا" : (step.1.contains("right") ? "➡️ اتجه يمينًا" : "⬆️ تابع مستقيمًا")
-                let distText = d >= 1000 ? String(format: "%.1f كم", d / 1000) : "\(Int(d)) متر"
+                let arrow = step.1.contains("left") ? "⬅️ Turn left" : (step.1.contains("right") ? "➡️ Turn right" : "⬆️ Continue straight")
+                let distText = d >= 1000 ? String(format: "%.1f km", d / 1000) : "\(Int(d)) m"
                 let remainKm = Double(steps.count) > 0 ? (here.distance(from: CLLocation(latitude: steps.last!.0.latitude, longitude: steps.last!.0.longitude)) / 1000) : 0
-                mapBanner.text = "\(arrow) بعد \(distText) • متبقي \(String(format: "%.1f", remainKm)) كم\n\(step.2)"
+                let remainMin = Int(routeDuration * min(1, (remainKm * 1000) / routeDistance) / 60)
+                mapBanner.text = "\(arrow) in \(distText) • \(String(format: "%.1f", remainKm)) km • \(remainMin) min left\n\(step.2)"
                 mapBanner.isHidden = false
                 view.bringSubviewToFront(mapBanner)
                 return
             }
         }
-        mapBanner.text = "🏁 وصلت إلى وجهتك"; mapBanner.isHidden = false
+        mapBanner.text = "🏁 You have arrived"; mapBanner.isHidden = false
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
