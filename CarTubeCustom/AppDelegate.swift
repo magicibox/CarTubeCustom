@@ -307,21 +307,35 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         searchLabel.isHidden = true
     }
     private func routeTo(_ query: String) {
-        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let url = URL(string: "https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=sa&q=\(q)") else { return }
-        var req = URLRequest(url: url); req.setValue("CarTubeCustom/1.0", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
-            guard let self = self, let data = data else { return }
-            guard let places = try? JSONDecoder().decode([Place].self, from: data), !places.isEmpty else { return }
+        let req = MKLocalSearch.Request()
+        req.naturalLanguageQuery = query
+        if let c = locationManager.location?.coordinate {
+            req.region = MKCoordinateRegion(center: c, latitudinalMeters: 30000, longitudinalMeters: 30000)
+        }
+        MKLocalSearch(request: req).start { [weak self] resp, _ in
+            guard let self = self, let items = resp?.mapItems, !items.isEmpty else {
+                DispatchQueue.main.async { self?.mapBanner.text = "لا نتائج قريبة"; self?.mapBanner.isHidden = false }
+                return
+            }
+            let here = self.locationManager.location
+            let sorted = items.sorted {
+                let a = here?.distance(from: CLLocation(latitude: $0.placemark.coordinate.latitude, longitude: $0.placemark.coordinate.longitude)) ?? 0
+                let b = here?.distance(from: CLLocation(latitude: $1.placemark.coordinate.latitude, longitude: $1.placemark.coordinate.longitude)) ?? 0
+                return a < b
+            }
             DispatchQueue.main.async {
                 let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
-                for place in places { alert.addAction(UIAlertAction(title: String(place.display_name.prefix(60)), style: .default) { _ in
-                    self.fetchRoute(to: CLLocationCoordinate2D(latitude: Double(place.lat) ?? 0, longitude: Double(place.lon) ?? 0))
-                }) }
+                for item in sorted.prefix(6) {
+                    let km = (here?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
+                    let title = String(format: "%@ • %.1f كم", item.name ?? "مكان", km)
+                    alert.addAction(UIAlertAction(title: title, style: .default) { _ in
+                        self.fetchRoute(to: item.placemark.coordinate)
+                    })
+                }
                 alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
                 self.present(alert, animated: true)
             }
-        }.resume()
+        }
     }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
         guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "بانتظار موقع GPS"; self.mapBanner.isHidden = false }; return }
