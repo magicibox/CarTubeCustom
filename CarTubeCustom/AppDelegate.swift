@@ -134,6 +134,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var mapControls: UIStackView!
     private var steps: [(CLLocationCoordinate2D, String, String)] = []
     private var lastDest: (String, CLLocationCoordinate2D)?
+    private var retriedLoad = false
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -163,7 +164,15 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web fail \(error)") }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")") }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
+        webView.evaluateJavaScript("document.body ? document.body.innerText.length : 0") { [weak self] result, _ in
+            if let n = result as? Int, n < 20, let self = self, !self.retriedLoad {
+                self.retriedLoad = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.webView.reload() }
+            }
+        }
+    }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system); b.setTitle(title, for: .normal); b.setTitleColor(.white, for: .normal); b.backgroundColor = UIColor(white: 0.15, alpha: 1); b.layer.cornerRadius = 8; b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
         b.addAction(UIAction { _ in action() }, for: .touchUpInside); return b
@@ -348,9 +357,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     }
     private func routeTo(_ query: String) {
         let req = MKLocalSearch.Request()
-        req.naturalLanguageQuery = query
+        req.naturalLanguageQuery = query; req.resultTypes = [.pointOfInterest, .address]
         if let c = locationManager.location?.coordinate {
-            req.region = MKCoordinateRegion(center: c, latitudinalMeters: 30000, longitudinalMeters: 30000)
+            req.region = MKCoordinateRegion(center: c, latitudinalMeters: 15000, longitudinalMeters: 15000)
         }
         MKLocalSearch(request: req).start { [weak self] resp, _ in
             guard let self = self, let items = resp?.mapItems, !items.isEmpty else {
@@ -403,7 +412,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         }.resume()
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let c = locations.last?.coordinate, !mapView.isHidden { mapView.setCenter(c); updateGuidance(); fillVideo() }
+        if let c = locations.last?.coordinate, !mapView.isHidden { mapView.setCenter(c); updateGuidance() }
     }
     private func updateGuidance() {
         guard let here = locationManager.location, !steps.isEmpty else { return }
@@ -412,7 +421,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             if d > 25 {
                 let arrow = step.1.contains("left") ? "⬅️ اتجه يسارًا" : (step.1.contains("right") ? "➡️ اتجه يمينًا" : "⬆️ تابع مستقيمًا")
                 let distText = d >= 1000 ? String(format: "%.1f كم", d / 1000) : "\(Int(d)) متر"
-                mapBanner.text = "\(arrow) بعد \(distText)\n\(step.2)"
+                let remainKm = Double(steps.count) > 0 ? (here.distance(from: CLLocation(latitude: steps.last!.0.latitude, longitude: steps.last!.0.longitude)) / 1000) : 0
+                mapBanner.text = "\(arrow) بعد \(distText) • متبقي \(String(format: "%.1f", remainKm)) كم\n\(step.2)"
                 mapBanner.isHidden = false
                 view.bringSubviewToFront(mapBanner)
                 return
