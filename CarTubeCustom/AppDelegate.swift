@@ -135,6 +135,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let completer = MKLocalSearchCompleter()
     private var pendingQuery = ""
     private var completerHandled = false
+    private var directResults: [(String, CLLocationCoordinate2D, Double)] = []
     private var routeDuration = 0.0
     private var routeDistance = 1.0
     private var routePoints: [CLLocationCoordinate2D] = []
@@ -172,7 +173,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let b = UIButton(type: .system); b.setTitle(title, for: .normal); b.setTitleColor(.white, for: .normal); b.backgroundColor = UIColor(white: 0.15, alpha: 1); b.layer.cornerRadius = 8; b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
+        let b = UIButton(type: .system); b.setTitle(title, for: .normal); b.setTitleColor(.white, for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.12, alpha: 1); b.layer.cornerRadius = 8; b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
         b.addAction(UIAction { _ in action() }, for: .touchUpInside); return b
     }
     private func setupLogsButton() {
@@ -180,13 +181,13 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.addSubview(toolbar)
         NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
-        toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) })
+        toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com/?t=\(Int(Date().timeIntervalSince1970))")!)) })
         if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
             toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in self?.webView.reload() })
             toolbar.addArrangedSubview(makeButton("Prev") { [weak self] in self?.webView.evaluateJavaScript("history.back()", completionHandler: nil) })
-            toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var links=[].slice.call(document.querySelectorAll('a[href*=watch]')); if(links.length>1)links[1].click(); else if(links.length)links[0].click();", completionHandler: nil) })
+            toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var n=document.querySelector('.ytp-next-button');if(n)n.click();else{var links=[].slice.call(document.querySelectorAll('a[href*=watch]'));if(links.length)links[Math.floor(Math.random()*Math.min(5,links.length))].click();}", completionHandler: nil) })
             toolbar.addArrangedSubview(makeButton("AddFav") { [weak self] in self?.addFavorite() })
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
             toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
@@ -317,16 +318,18 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     }
     private func rebuildKeys() {
         keyboardBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let rows = arabic ? ["ضصثقفغعهخحجد", "شسيبلاتنمكط", "ئءؤرلاىةوزظ"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+        let rows = ["1234567890"] + (arabic ? ["ضصثقفغعهخحجد", "شسيبلاتنمكط", "ئءؤرلاىةوزظ"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"])
         for row in rows {
             let stack = UIStackView(); stack.semanticContentAttribute = .forceLeftToRight; stack.axis = .horizontal; stack.spacing = 4; stack.distribution = .fillEqually
             for ch in row { stack.addArrangedSubview(keyButton(String(ch))) }
             keyboardBar.addArrangedSubview(stack)
         }
-        let bottom = UIStackView(); bottom.axis = .horizontal; bottom.spacing = 4; bottom.distribution = .fillEqually
+        let bottom = UIStackView(); bottom.axis = .horizontal; bottom.spacing = 4; bottom.distribution = .fill
         bottom.addArrangedSubview(actionButton(arabic ? "EN" : "AR") { [weak self] in self?.arabic.toggle(); self?.rebuildKeys() })
+        let space = actionButton("Space") { [weak self] in self?.typeText(" ") }
+        space.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
+        bottom.addArrangedSubview(space)
         bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.searchText = String((self?.searchText ?? "").dropLast()); self?.searchLabel.text = self?.searchText })
-        bottom.addArrangedSubview(actionButton("Space") { [weak self] in self?.typeText(" ") })
         bottom.addArrangedSubview(actionButton("Search") { [weak self] in self?.doSearch() })
         keyboardBar.addArrangedSubview(bottom)
     }
@@ -334,8 +337,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private func actionButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
         let b = UIButton(type: .system)
         b.setTitle(title, for: .normal)
-        b.setTitleColor(.white, for: .normal)
-        b.backgroundColor = UIColor(white: 0.15, alpha: 1)
+        b.setTitleColor(.white, for: .normal); b.tintColor = .white
+        b.backgroundColor = UIColor(white: 0.12, alpha: 1)
         b.layer.cornerRadius = 6
         b.heightAnchor.constraint(equalToConstant: 36).isActive = true
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
@@ -359,6 +362,16 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if let c = locationManager.location?.coordinate {
             completer.region = MKCoordinateRegion(center: c, latitudinalMeters: 20000, longitudinalMeters: 20000)
         }
+        directResults = []
+        let req = MKLocalSearch.Request(); req.naturalLanguageQuery = query; req.resultTypes = [.pointOfInterest, .address]
+        if let c = locationManager.location?.coordinate { req.region = MKCoordinateRegion(center: c, latitudinalMeters: 30000, longitudinalMeters: 30000) }
+        MKLocalSearch(request: req).start { [weak self] resp, _ in
+            guard let self = self else { return }
+            self.directResults = (resp?.mapItems ?? []).map { item in
+                let km = (self.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
+                return (item.name ?? query, item.placemark.coordinate, km)
+            }
+        }
         completer.queryFragment = query
     }
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
@@ -380,7 +393,11 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         }
         group.notify(queue: .main) { [weak self] in
             guard let self = self else { return }
-            let sorted = resolved.sorted { $0.2 < $1.2 }
+            var merged = resolved + self.directResults
+            merged.sort { $0.2 < $1.2 }
+            var seen: [String] = []; var deduped: [(String, CLLocationCoordinate2D, Double)] = []
+            for e in merged { let k = "\(e.0)-\(String(format: "%.3f", e.1.latitude))"; if !seen.contains(k) { seen.append(k); deduped.append(e) } }
+            let sorted = Array(deduped.prefix(15))
             let alert = UIAlertController(title: "Choose destination", message: nil, preferredStyle: .alert)
             for entry in sorted {
                 alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km", entry.0, entry.2), style: .default) { _ in
@@ -395,7 +412,29 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
     }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
-        guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "بانتظار موقع GPS"; self.mapBanner.isHidden = false }; return }
+        guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "Waiting for GPS"; self.mapBanner.isHidden = false }; return }
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: dest))
+        req.transportType = .automobile
+        MKDirections(request: req).calculate { [weak self] resp, _ in
+            guard let self = self else { return }
+            if let route = resp?.routes.first, !route.steps.isEmpty {
+                let pts = route.polyline.coordinates
+                DispatchQueue.main.async {
+                    self.routeDuration = route.expectedTravelTime; self.routeDistance = max(route.distance, 1)
+                    self.steps = route.steps.map { ($0.polyline.coordinates.first ?? dest, $0.instructions.lowercased().contains("left") ? "left" : ($0.instructions.lowercased().contains("right") ? "right" : "straight"), $0.instructions) }
+                    self.routePoints = pts; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
+                    self.mapBanner.text = String(format: "%.1f km • %d min", route.distance / 1000, Int(route.expectedTravelTime / 60)); self.mapBanner.isHidden = false
+                    self.view.bringSubviewToFront(self.mapBanner)
+                }
+            } else {
+                self.fetchRouteOSRM(to: dest)
+            }
+        }
+    }
+    private func fetchRouteOSRM(to dest: CLLocationCoordinate2D) {
+        guard let start = locationManager.location?.coordinate else { return }
         guard let url = URL(string: "https://router.project-osrm.org/route/v1/driving/\(start.longitude),\(start.latitude);\(dest.longitude),\(dest.latitude)?overview=full&geometries=geojson&steps=true") else { return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -468,3 +507,11 @@ final class SignInViewController: UIViewController {
 }
 
 // rebuild check
+
+extension MKPolyline {
+    var coordinates: [CLLocationCoordinate2D] {
+        var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: pointCount)
+        getCoordinates(&coords, range: NSRange(location: 0, length: pointCount))
+        return coords
+    }
+}
