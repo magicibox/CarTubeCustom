@@ -137,6 +137,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var completerHandled = false
     private var routeDuration = 0.0
     private var routeDistance = 1.0
+    private var routePoints: [CLLocationCoordinate2D] = []
     private var steps: [(CLLocationCoordinate2D, String, String)] = []
     private var lastDest: (String, CLLocationCoordinate2D)?
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
@@ -363,25 +364,32 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
         if completerHandled { return }
         completerHandled = true
-        let results = Array(completer.results.prefix(6))
-        if results.isEmpty { mapBanner.text = "لا نتائج قريبة"; mapBanner.isHidden = false; return }
-        let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
+        let results = Array(completer.results.prefix(12))
+        if results.isEmpty { mapBanner.text = "No nearby results"; mapBanner.isHidden = false; return }
+        var resolved: [(String, CLLocationCoordinate2D, Double)] = []
+        let group = DispatchGroup()
         for r in results {
-            let title = r.subtitle.isEmpty ? r.title : "\(r.title) — \(r.subtitle)"
-            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
-                guard let self = self else { return }
-                MKLocalSearch(request: MKLocalSearch.Request(completion: r)).start { resp, _ in
-                    if let item = resp?.mapItems.first {
-                        DispatchQueue.main.async {
-                            self.lastDest = (item.name ?? r.title, item.placemark.coordinate)
-                            self.fetchRoute(to: item.placemark.coordinate)
-                        }
-                    }
+            group.enter()
+            MKLocalSearch(request: MKLocalSearch.Request(completion: r)).start { [weak self] resp, _ in
+                if let item = resp?.mapItems.first {
+                    let km = (self?.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
+                    resolved.append((r.title, item.placemark.coordinate, km))
                 }
-            })
+                group.leave()
+            }
         }
-        alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
-        present(alert, animated: true)
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self else { return }
+            let sorted = resolved.sorted { $0.2 < $1.2 }
+            let alert = UIAlertController(title: "Choose destination", message: nil, preferredStyle: .alert)
+            for entry in sorted {
+                alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km", entry.0, entry.2), style: .default) { _ in
+                    self.lastDest = (entry.0, entry.1); self.fetchRoute(to: entry.1)
+                })
+            }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            self.present(alert, animated: true)
+        }
     }
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
         mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
@@ -405,7 +413,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             }
             DispatchQueue.main.async {
                 
-                self.routeDuration = route["duration"] as? Double ?? 0; self.routeDistance = max(route["distance"] as? Double ?? 1, 1); self.steps = parsed; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
+                self.routeDuration = route["duration"] as? Double ?? 0; self.routeDistance = max(route["distance"] as? Double ?? 1, 1); self.steps = parsed; self.routePoints = pts; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
                 self.mapBanner.text = String(format: "%.1f km • %d min", dist, mins); self.mapBanner.isHidden = false
                 self.view.bringSubviewToFront(self.mapBanner)
             }
@@ -421,7 +429,19 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             if d > 25 {
                 let arrow = step.1.contains("left") ? "⬅️ Turn left" : (step.1.contains("right") ? "➡️ Turn right" : "⬆️ Continue straight")
                 let distText = d >= 1000 ? String(format: "%.1f km", d / 1000) : "\(Int(d)) m"
-                let remainKm = Double(steps.count) > 0 ? (here.distance(from: CLLocation(latitude: steps.last!.0.latitude, longitude: steps.last!.0.longitude)) / 1000) : 0
+                var remainKm = 0.0
+                if routePoints.count > 1 {
+                    var nearest = 0; var best = Double.greatestFiniteMagnitude
+                    for (i, pt) in routePoints.enumerated() {
+                        let d = here.distance(from: CLLocation(latitude: pt.latitude, longitude: pt.longitude))
+                        if d < best { best = d; nearest = i }
+                    }
+                    var sum = best
+                    for i in nearest..<(routePoints.count - 1) {
+                        sum += CLLocation(latitude: routePoints[i].latitude, longitude: routePoints[i].longitude).distance(from: CLLocation(latitude: routePoints[i+1].latitude, longitude: routePoints[i+1].longitude))
+                    }
+                    remainKm = sum / 1000
+                }
                 let remainMin = Int(routeDuration * min(1, (remainKm * 1000) / routeDistance) / 60)
                 mapBanner.text = "\(arrow) in \(distText) • \(String(format: "%.1f", remainKm)) km • \(remainMin) min left\n\(step.2)"
                 mapBanner.isHidden = false
