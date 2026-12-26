@@ -116,7 +116,7 @@ final class TileMapView: UIView {
 }
 
 struct Place: Decodable { let display_name: String; let lat: String; let lon: String }
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate, MKLocalSearchCompleterDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
@@ -132,9 +132,10 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let locationManager = CLLocationManager()
     private let mapBanner = UILabel()
     private var mapControls: UIStackView!
+    private let completer = MKLocalSearchCompleter()
+    private var pendingQuery = ""
     private var steps: [(CLLocationCoordinate2D, String, String)] = []
     private var lastDest: (String, CLLocationCoordinate2D)?
-    private var retriedLoad = false
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -166,11 +167,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
-        webView.evaluateJavaScript("document.body ? document.body.innerText.length : 0") { [weak self] result, _ in
-            if let n = result as? Int, n < 20, let self = self, !self.retriedLoad {
-                self.retriedLoad = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.webView.reload() }
-            }
         }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
@@ -356,35 +352,37 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         searchLabel.isHidden = true
     }
     private func routeTo(_ query: String) {
-        let req = MKLocalSearch.Request()
-        req.naturalLanguageQuery = query; req.resultTypes = [.pointOfInterest, .address]
+        pendingQuery = query
+        completer.delegate = self
+        completer.resultTypes = [.pointOfInterest, .address]
         if let c = locationManager.location?.coordinate {
-            req.region = MKCoordinateRegion(center: c, latitudinalMeters: 15000, longitudinalMeters: 15000)
+            completer.region = MKCoordinateRegion(center: c, latitudinalMeters: 20000, longitudinalMeters: 20000)
         }
-        MKLocalSearch(request: req).start { [weak self] resp, _ in
-            guard let self = self, let items = resp?.mapItems, !items.isEmpty else {
-                DispatchQueue.main.async { self?.mapBanner.text = "لا نتائج قريبة"; self?.mapBanner.isHidden = false }
-                return
-            }
-            let here = self.locationManager.location
-            let sorted = items.sorted {
-                let a = here?.distance(from: CLLocation(latitude: $0.placemark.coordinate.latitude, longitude: $0.placemark.coordinate.longitude)) ?? 0
-                let b = here?.distance(from: CLLocation(latitude: $1.placemark.coordinate.latitude, longitude: $1.placemark.coordinate.longitude)) ?? 0
-                return a < b
-            }
-            DispatchQueue.main.async {
-                let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
-                for item in sorted.prefix(6) {
-                    let km = (here?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
-                    let title = String(format: "%@ • %.1f كم", item.name ?? "مكان", km)
-                    alert.addAction(UIAlertAction(title: title, style: .default) { _ in
-                        self.lastDest = (item.name ?? "مكان", item.placemark.coordinate); self.fetchRoute(to: item.placemark.coordinate)
-                    })
+        completer.queryFragment = query
+    }
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        let results = Array(completer.results.prefix(6))
+        if results.isEmpty { mapBanner.text = "لا نتائج قريبة"; mapBanner.isHidden = false; return }
+        let alert = UIAlertController(title: "اختر الوجهة", message: nil, preferredStyle: .alert)
+        for r in results {
+            let title = r.subtitle.isEmpty ? r.title : "\(r.title) — \(r.subtitle)"
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                guard let self = self else { return }
+                MKLocalSearch(request: MKLocalSearch.Request(completion: r)).start { resp, _ in
+                    if let item = resp?.mapItems.first {
+                        DispatchQueue.main.async {
+                            self.lastDest = (item.name ?? r.title, item.placemark.coordinate)
+                            self.fetchRoute(to: item.placemark.coordinate)
+                        }
+                    }
                 }
-                alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
-                self.present(alert, animated: true)
-            }
+            })
         }
+        alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
+        present(alert, animated: true)
+    }
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
     }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
         guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "بانتظار موقع GPS"; self.mapBanner.isHidden = false }; return }
