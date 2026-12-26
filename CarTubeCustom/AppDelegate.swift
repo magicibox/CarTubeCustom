@@ -171,9 +171,13 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
+        if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let b = UIButton(type: .system); b.setTitle(title, for: .normal); b.setTitleColor(.white, for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.12, alpha: 1); b.layer.cornerRadius = 8; b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
+        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","SignIn":"person.crop.circle","Logs":"doc.text"]
+        var cfg = UIButton.Configuration.filled(); cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
+        if let icon = icons[title] { cfg.image = UIImage(systemName: icon) } else { cfg.title = title }
+        let b = UIButton(configuration: cfg); b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
         b.addAction(UIAction { _ in action() }, for: .touchUpInside); return b
     }
     private func setupLogsButton() {
@@ -229,6 +233,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setCenter(c) }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
         view.layoutIfNeeded()
+        if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func fillVideo() {
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v){document.body.style.background='#000';v.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;background:#000;z-index:99999';}", completionHandler: nil)
@@ -335,11 +340,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     }
     private func keyButton(_ title: String) -> UIButton { actionButton(title) { [weak self] in self?.typeText(title) } }
     private func actionButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let b = UIButton(type: .system)
-        b.setTitle(title, for: .normal)
-        b.setTitleColor(.white, for: .normal); b.tintColor = .white
-        b.backgroundColor = UIColor(white: 0.12, alpha: 1)
-        b.layer.cornerRadius = 6
+        var cfg = UIButton.Configuration.filled(); cfg.title = title; cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
+        let b = UIButton(configuration: cfg)
         b.heightAnchor.constraint(equalToConstant: 36).isActive = true
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return b
