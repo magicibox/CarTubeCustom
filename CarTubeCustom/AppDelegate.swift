@@ -66,13 +66,13 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 
 final class TileMapView: UIView {
-    var center = CLLocationCoordinate2D(latitude: 24.7136, longitude: 46.6753)
+    var mapCenter = CLLocationCoordinate2D(latitude: 24.7136, longitude: 46.6753)
     var route: [CLLocationCoordinate2D] = []
     private var tiles: [String: UIImage] = [:]
     private let zoom = 14
     override init(frame: CGRect) { super.init(frame: frame); backgroundColor = UIColor(red: 0.93, green: 0.91, blue: 0.85, alpha: 1); contentMode = .redraw }
     required init?(coder: NSCoder) { fatalError() }
-    func setCenter(_ c: CLLocationCoordinate2D) { center = c; loadTiles(); setNeedsDisplay() }
+    func setCenter(_ c: CLLocationCoordinate2D) { mapCenter = c; loadTiles(); setNeedsDisplay() }
     override func layoutSubviews() { super.layoutSubviews(); loadTiles() }
     private func worldPoint(_ c: CLLocationCoordinate2D) -> CGPoint {
         let n = pow(2.0, Double(zoom)) * 256.0
@@ -83,7 +83,7 @@ final class TileMapView: UIView {
     }
     private func loadTiles() {
         guard bounds.width > 0 else { return }
-        let cp = worldPoint(center)
+        let cp = worldPoint(mapCenter)
         let tx = Int(cp.x / 256), ty = Int(cp.y / 256)
         for dx in -2...2 { for dy in -3...3 {
             let x = tx + dx, y = ty + dy, key = "\(zoom)/\(x)/\(y)"
@@ -98,7 +98,7 @@ final class TileMapView: UIView {
         } }
     }
     override func draw(_ rect: CGRect) {
-        let cp = worldPoint(center)
+        let cp = worldPoint(mapCenter)
         let origin = CGPoint(x: bounds.midX - cp.x, y: bounds.midY - cp.y)
         for (key, img) in tiles where img.size.width > 0 {
             let parts = key.split(separator: "/").map { Int($0) ?? 0 }
