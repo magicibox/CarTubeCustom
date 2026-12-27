@@ -14,15 +14,11 @@
 	<true/>
 	<key>com.apple.private.security.container-manager</key>
 	<true/>
-	<key>com.apple.private.security.no-container</key>
-	<true/>
 	<key>com.apple.runningboard.assertions.webkit</key>
 	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>ABCDE12345.com.local.carbrowser</string>
 	</array>
-	<key>platform-application</key>
-	<true/>
 </dict>
 </plist>
