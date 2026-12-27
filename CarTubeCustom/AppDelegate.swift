@@ -148,7 +148,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.backgroundColor = .black
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
+        config.mediaTypesRequiringUserActionForPlayback = isCarPlay ? .all : []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
         let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         webView = WKWebView(frame: .zero, configuration: config)
@@ -160,7 +160,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        setupMap(); setupScrollButtons(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        setupMap(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest
         if !isCarPlay { locationManager.requestWhenInUseAuthorization(); locationManager.startUpdatingLocation() }
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!))
@@ -174,7 +174,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text"]
+        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill"]
         var cfg = UIButton.Configuration.filled(); cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
         if let icon = icons[title] { cfg.image = UIImage(systemName: icon) } else { cfg.title = title }
         let b = UIButton(configuration: cfg); b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
@@ -202,6 +202,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                 self.webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
             })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
+            toolbar.addArrangedSubview(makeButton("Key") { [weak self] in self?.showKeyPrompt() })
         }
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
@@ -225,11 +226,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Places") { [weak self] in self?.showPlaces() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
-    }
-    private func setupScrollButtons() {
-        let up = makeButton("^") { [weak self] in self?.webView.scrollView.setContentOffset(CGPoint(x: 0, y: max(0, (self?.webView.scrollView.contentOffset.y ?? 0) - 300)), animated: true) }
-        let down = makeButton("v") { [weak self] in self?.webView.scrollView.setContentOffset(CGPoint(x: 0, y: (self?.webView.scrollView.contentOffset.y ?? 0) + 300), animated: true) }
-        for (b, c) in [(up, -70.0), (down, -20.0)] { b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); NSLayoutConstraint.activate([b.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8), b.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: c), b.widthAnchor.constraint(equalToConstant: 36), b.heightAnchor.constraint(equalToConstant: 36)]) }
     }
     private func toggleMap() {
         let show = mapView.isHidden
@@ -434,7 +430,19 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
         mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
     }
+    private func showKeyPrompt() {
+        let alert = UIAlertController(title: "TomTom Key", message: "Paste your TomTom API key once", preferredStyle: .alert)
+        alert.addTextField { $0.text = UserDefaults.standard.string(forKey: "tomtomKey"); $0.placeholder = "API key" }
+        alert.addAction(UIAlertAction(title: "Save", style: .default) { _ in
+            UserDefaults.standard.set(alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey")
+        })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(alert, animated: true)
+    }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
+        if let key = UserDefaults.standard.string(forKey: "tomtomKey"), !key.isEmpty {
+            fetchRouteTomTom(to: dest, key: key); return
+        }
         guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "Waiting for GPS"; self.mapBanner.isHidden = false }; return }
         let req = MKDirections.Request()
         req.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
@@ -455,6 +463,40 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                 self.fetchRouteOSRM(to: dest)
             }
         }
+    }
+    private func fetchRouteTomTom(to dest: CLLocationCoordinate2D, key: String) {
+        guard let start = locationManager.location?.coordinate else { return }
+        let urlString = "https://api.tomtom.com/routing/1/calculateRoute/\(start.latitude),\(start.longitude):\(dest.latitude),\(dest.longitude)/json?key=\(key)&traffic=true&instructionsType=text&language=en-US"
+        guard let url = URL(string: urlString) else { fetchRouteOSRM(to: dest); return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let routes = obj["routes"] as? [[String: Any]], let route = routes.first,
+                  let summary = route["summary"] as? [String: Any],
+                  let legs = route["legs"] as? [[String: Any]], let leg = legs.first,
+                  let points = leg["points"] as? [[String: Any]] else { self?.fetchRouteOSRM(to: dest); return }
+            let pts = points.compactMap { pt -> CLLocationCoordinate2D? in
+                guard let lat = pt["latitude"] as? Double, let lon = pt["longitude"] as? Double else { return nil }
+                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            }
+            var parsed: [(CLLocationCoordinate2D, String, String)] = []
+            if let guidance = route["guidance"] as? [String: Any], let instructions = guidance["instructions"] as? [[String: Any]] {
+                for ins in instructions {
+                    if let pt = ins["point"] as? [String: Any], let lat = pt["latitude"] as? Double, let lon = pt["longitude"] as? Double {
+                        let msg = ins["message"] as? String ?? ""
+                        let maneuver = (ins["maneuver"] as? String ?? "").lowercased()
+                        parsed.append((CLLocationCoordinate2D(latitude: lat, longitude: lon), maneuver.contains("left") ? "left" : (maneuver.contains("right") ? "right" : "straight"), msg))
+                    }
+                }
+            }
+            let dist = summary["lengthInMeters"] as? Double ?? 0
+            let duration = summary["travelTimeInSeconds"] as? Double ?? 0
+            DispatchQueue.main.async {
+                self.routeDuration = duration; self.routeDistance = max(dist, 1); self.steps = parsed; self.routePoints = pts
+                self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
+                self.mapBanner.text = String(format: "TomTom %.1f km • %d min", dist / 1000, max(1, Int(ceil(duration / 60))))
+                self.mapBanner.isHidden = false; self.view.bringSubviewToFront(self.mapBanner)
+            }
+        }.resume()
     }
     private func fetchRouteOSRM(to dest: CLLocationCoordinate2D) {
         guard let start = locationManager.location?.coordinate else { return }
