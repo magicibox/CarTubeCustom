@@ -630,6 +630,7 @@ enum FavoritesStore {
             }
         }
     }
+}
 struct SettingsView: View {
     @State private var sites = FavoritesStore.sites
     @State private var newName = ""
