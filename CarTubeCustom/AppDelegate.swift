@@ -156,7 +156,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = isCarPlay ? .all : []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
-        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.add(self, name: "kb")
         config.userContentController.addUserScript(script)
         webView = WKWebView(frame: .zero, configuration: config)
         webView.translatesAutoresizingMaskIntoConstraints = false
@@ -243,7 +244,7 @@ self.present(SignInViewController(), animated: true)
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func fillVideo() {
-        let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:9999!important}';document.body.style.background='#000';"
+        let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:9999!important;max-width:100vw!important;max-height:100vh!important}';document.body.style.background='#000';"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
     private func showPlaces() {
@@ -445,13 +446,23 @@ self.present(SignInViewController(), animated: true)
         for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if let u = URL(string: site.urlString) { self?.webView.load(URLRequest(url: u)) } }) }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(alert, animated: true)
     }
+    private static var cachedLibrary: IPTVLibrary?
     private func showXtream() {
-        Task { let lib = await IPTVLoader.loadLibrary(); await MainActor.run {
-            let groups = Dictionary(grouping: lib.live, by: { $0.group.isEmpty ? "Channels" : $0.group })
-            let alert = UIAlertController(title: "Xtream Groups", message: lib.live.isEmpty ? "No channels. Add Xtream on iPhone IPTV tab." : nil, preferredStyle: .alert)
-            for name in groups.keys.sorted() { alert.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in self?.showXtreamGroup(name, groups[name] ?? []) }) }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); self.present(alert, animated: true)
-        } }
+        if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
+        Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
+    }
+    private func showXtreamCategories(_ lib: IPTVLibrary) {
+        let alert = UIAlertController(title: "Xtream", message: nil, preferredStyle: .alert)
+        for (title, items) in [("Live TV", lib.live), ("Movies", lib.movies), ("Series", lib.series)] {
+            alert.addAction(UIAlertAction(title: "\(title) (\(items.count))", style: .default) { [weak self] _ in self?.showXtreamGroups(title, items) })
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(alert, animated: true)
+    }
+    private func showXtreamGroups(_ title: String, _ items: [IPTVChannel]) {
+        let groups = Dictionary(grouping: items, by: { $0.group.isEmpty ? "All" : $0.group })
+        let alert = UIAlertController(title: title, message: items.isEmpty ? "Empty" : nil, preferredStyle: .alert)
+        for name in groups.keys.sorted() { alert.addAction(UIAlertAction(title: "\(name) (\(groups[name]?.count ?? 0))", style: .default) { [weak self] _ in self?.showXtreamGroup(name, groups[name] ?? []) }) }
+        alert.addAction(UIAlertAction(title: "Back", style: .cancel) { [weak self] _ in self?.showXtream() }); present(alert, animated: true)
     }
     private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel]) {
         let alert = UIAlertController(title: name, message: nil, preferredStyle: .alert)
@@ -1098,3 +1109,9 @@ struct YouTubeSignInView: UIViewRepresentable {
 
 // build 76 retry
 // merge retry
+
+extension MainCarPlayViewController: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "kb" { keyboardBar.isHidden = false; searchLabel.isHidden = false; view.bringSubviewToFront(keyboardBar) }
+    }
+}
