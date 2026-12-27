@@ -5,6 +5,7 @@ import AVFoundation
 import CoreLocation
 import SafariServices
 import MapKit
+import SwiftUI
 
 
 enum DebugLogger {
@@ -44,7 +45,11 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         DebugLogger.log("phone scene willConnect")
         guard let ws = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: ws)
-        w.rootViewController = MainCarPlayViewController(isCarPlay: false)
+        w.rootViewController = UIHostingController(rootView: TabView {
+            SettingsView().tabItem { Label("Websites", systemImage: "globe") }
+            NavigationView { IPTVSettingsView() }.tabItem { Label("IPTV", systemImage: "tv") }
+            YouTubeSignInView().tabItem { Label("YouTube", systemImage: "play.rectangle.fill") }
+        })
         w.makeKeyAndVisible()
         window = w
     }
@@ -586,3 +591,473 @@ extension MKPolyline {
         return coords
     }
 }
+
+// Magicibox phone interface
+
+enum PageStore {
+    static let defaultURL = "https://magicibox.netlify.app"
+    static var urlString: String {
+        get { UserDefaults.standard.string(forKey: "pageURL") ?? defaultURL }
+        set { UserDefaults.standard.set(newValue, forKey: "pageURL") }
+    }
+}
+
+struct FavoriteSite: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var urlString: String
+}
+
+enum FavoritesStore {
+    static let defaults: [FavoriteSite] = [
+        FavoriteSite(name: "Magicibox", urlString: "https://magicibox.netlify.app"),
+        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com")
+    ]
+    static var sites: [FavoriteSite] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "favoriteSites"),
+                  let decoded = try? JSONDecoder().decode([FavoriteSite].self, from: data),
+                  !decoded.isEmpty else { return defaults }
+            if !decoded.contains(where: { $0.urlString.contains("youtube.com") }) {
+                return decoded + [FavoriteSite(
+                    name: "YouTube", urlString: "https://www.youtube.com")]
+            }
+            return decoded
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: "favoriteSites")
+            }
+        }
+    }
+struct SettingsView: View {
+    @State private var sites = FavoritesStore.sites
+    @State private var newName = ""
+    @State private var newURL = ""
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("Websites") {
+                    ForEach(sites) { site in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(site.name)
+                                Text(site.urlString)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            if PageStore.urlString == site.urlString {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { PageStore.urlString = site.urlString }
+                    }
+                    .onDelete { offsets in
+                        sites.remove(atOffsets: offsets)
+                        FavoritesStore.sites = sites
+                    }
+                }
+                Section("Add Website") {
+                    TextField("Name", text: $newName)
+                    TextField("https://…", text: $newURL)
+                        .keyboardType(.URL)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                    Button("Add") {
+                        let url = newURL.trimmingCharacters(in: .whitespaces)
+                        guard !url.isEmpty else { return }
+                        sites.append(FavoriteSite(
+                            name: newName.isEmpty ? url : newName,
+                            urlString: url.hasPrefix("http") ? url : "https://" + url
+                        ))
+                        FavoritesStore.sites = sites
+                        newName = ""
+                        newURL = ""
+                    }
+                }
+                Section {
+                    Text("Websites appear as buttons on the car screen. Swipe a website left to delete it.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .navigationTitle("CarBrowser")
+        }
+    }
+}
+
+struct IPTVChannel: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var urlString: String
+    var group: String = ""
+    var kind: String = "live" // live | movie | series
+    var seriesID: String = ""
+}
+
+struct IPTVLibrary {
+    var live: [IPTVChannel] = []
+    var movies: [IPTVChannel] = []
+    var series: [IPTVChannel] = []
+}
+
+struct XtreamAccount: Codable, Equatable {
+    var server: String = ""
+    var username: String = ""
+    var password: String = ""
+    var isConfigured: Bool { !server.isEmpty && !username.isEmpty && !password.isEmpty }
+}
+
+enum IPTVStore {
+    static var manualChannels: [IPTVChannel] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "iptvChannels"),
+                  let decoded = try? JSONDecoder().decode([IPTVChannel].self, from: data)
+            else { return [] }
+            return decoded
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: "iptvChannels")
+            }
+        }
+    }
+    static var playlistURL: String {
+        get { UserDefaults.standard.string(forKey: "iptvPlaylistURL") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "iptvPlaylistURL") }
+    }
+    static var xtream: XtreamAccount {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: "xtreamAccount"),
+                  let decoded = try? JSONDecoder().decode(XtreamAccount.self, from: data)
+            else { return XtreamAccount() }
+            return decoded
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: "xtreamAccount")
+            }
+        }
+    }
+}
+
+enum IPTVLoader {
+    static var lastError = ""
+    /// Loads channels from manual entries, an m3u playlist URL, and
+    /// Xtream Codes live streams (whichever are configured).
+    static func loadChannels() async -> [IPTVChannel] {
+        var channels = IPTVStore.manualChannels
+        let playlist = IPTVStore.playlistURL.trimmingCharacters(in: .whitespaces)
+        if !playlist.isEmpty, let url = URL(string: playlist),
+           let (data, _) = try? await URLSession.shared.data(from: url),
+           let text = String(data: data, encoding: .utf8) {
+            channels += parseM3U(text)
+        }
+        let account = IPTVStore.xtream
+        if account.isConfigured {
+            channels += await loadXtream(account)
+        }
+        return channels
+    }
+
+    static func loadLibrary() async -> IPTVLibrary {
+        var library = IPTVLibrary()
+        library.live = IPTVStore.manualChannels
+        let playlist = IPTVStore.playlistURL.trimmingCharacters(in: .whitespaces)
+        if !playlist.isEmpty, let url = URL(string: playlist),
+           let (data, _) = try? await URLSession.shared.data(from: url),
+           let text = String(data: data, encoding: .utf8) {
+            library.live += parseM3U(text)
+        }
+        let account = IPTVStore.xtream
+        if account.isConfigured {
+            let xtream = await loadXtreamLibrary(account)
+            library.live += xtream.live
+            library.movies += xtream.movies
+            library.series += xtream.series
+        }
+        return library
+    }
+
+    private static func xtreamBase(_ account: XtreamAccount) -> (server: String, user: String, pass: String) {
+        var server = account.server.trimmingCharacters(in: .whitespaces)
+        if server.hasSuffix("/") { server.removeLast() }
+        if !server.hasPrefix("http") { server = "http://" + server }
+        let user = account.username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? account.username
+        let pass = account.password.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? account.password
+        return (server, user, pass)
+    }
+
+    private static func xtreamJSON(_ account: XtreamAccount, action: String,
+                                   extra: String = "") async -> [[String: Any]] {
+        let base = xtreamBase(account)
+        let api = "\(base.server)/player_api.php?username=\(base.user)&password=\(base.pass)&action=\(action)\(extra)"
+        guard let url = URL(string: api),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else { return [] }
+        return array
+    }
+
+    private static func categoryNames(_ account: XtreamAccount, action: String) async -> [String: String] {
+        var names: [String: String] = [:]
+        for category in await xtreamJSON(account, action: action) {
+            let id = (category["category_id"] as? String)
+                ?? (category["category_id"] as? Int).map(String.init) ?? ""
+            if let name = category["category_name"] as? String, !id.isEmpty {
+                names[id] = name
+            }
+        }
+        return names
+    }
+
+    private static func loadXtreamLibrary(_ account: XtreamAccount) async -> IPTVLibrary {
+        let base = xtreamBase(account)
+        var library = IPTVLibrary()
+        async let liveCatsTask = categoryNames(account, action: "get_live_categories")
+        async let liveStreamsTask = xtreamJSON(account, action: "get_live_streams")
+        async let vodCatsTask = categoryNames(account, action: "get_vod_categories")
+        async let vodStreamsTask = xtreamJSON(account, action: "get_vod_streams")
+        async let seriesCatsTask = categoryNames(account, action: "get_series_categories")
+        async let seriesTask = xtreamJSON(account, action: "get_series")
+        let liveCategories = await liveCatsTask
+        for stream in await liveStreamsTask {
+            guard let name = stream["name"] as? String else { continue }
+            let streamID = (stream["stream_id"] as? Int).map(String.init)
+                ?? (stream["stream_id"] as? String) ?? ""
+            guard !streamID.isEmpty else { continue }
+            let categoryID = (stream["category_id"] as? String)
+                ?? (stream["category_id"] as? Int).map(String.init) ?? ""
+            library.live.append(IPTVChannel(
+                name: name,
+                urlString: "\(base.server)/live/\(base.user)/\(base.pass)/\(streamID).m3u8",
+                group: liveCategories[categoryID] ?? "Live TV"))
+        }
+        if library.live.isEmpty { lastError = "Xtream login failed or no live channels — check server, username, password" }
+        let vodCategories = await vodCatsTask
+        for stream in await vodStreamsTask {
+            guard let name = stream["name"] as? String else { continue }
+            let streamID = (stream["stream_id"] as? Int).map(String.init)
+                ?? (stream["stream_id"] as? String) ?? ""
+            guard !streamID.isEmpty else { continue }
+            let ext = (stream["container_extension"] as? String) ?? "mp4"
+            let categoryID = (stream["category_id"] as? String)
+                ?? (stream["category_id"] as? Int).map(String.init) ?? ""
+            library.movies.append(IPTVChannel(
+                name: name,
+                urlString: "\(base.server)/movie/\(base.user)/\(base.pass)/\(streamID).\(ext)",
+                group: vodCategories[categoryID] ?? "Movies", kind: "movie"))
+        }
+        let seriesCategories = await seriesCatsTask
+        for stream in await seriesTask {
+            guard let name = stream["name"] as? String else { continue }
+            let seriesID = (stream["series_id"] as? Int).map(String.init)
+                ?? (stream["series_id"] as? String) ?? ""
+            guard !seriesID.isEmpty else { continue }
+            let categoryID = (stream["category_id"] as? String)
+                ?? (stream["category_id"] as? Int).map(String.init) ?? ""
+            library.series.append(IPTVChannel(
+                name: name, urlString: "",
+                group: seriesCategories[categoryID] ?? "Series",
+                kind: "series", seriesID: seriesID))
+        }
+        return library
+    }
+
+    static func loadEpisodes(seriesID: String) async -> [IPTVChannel] {
+        let account = IPTVStore.xtream
+        guard account.isConfigured else { return [] }
+        let base = xtreamBase(account)
+        let api = "\(base.server)/player_api.php?username=\(base.user)&password=\(base.pass)&action=get_series_info&series_id=\(seriesID)"
+        guard let url = URL(string: api),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let seasons = root["episodes"] as? [String: Any]
+        else { return [] }
+        var episodes: [IPTVChannel] = []
+        for season in seasons.keys.sorted(by: { (Int($0) ?? 0) < (Int($1) ?? 0) }) {
+            for episode in (seasons[season] as? [[String: Any]] ?? []) {
+                let episodeID = (episode["id"] as? Int).map(String.init)
+                    ?? (episode["id"] as? String) ?? ""
+                guard !episodeID.isEmpty else { continue }
+                let ext = (episode["container_extension"] as? String) ?? "mp4"
+                let title = (episode["title"] as? String) ?? "Episode"
+                episodes.append(IPTVChannel(
+                    name: title,
+                    urlString: "\(base.server)/series/\(base.user)/\(base.pass)/\(episodeID).\(ext)",
+                    group: "Season \(season)", kind: "movie"))
+            }
+        }
+        return episodes
+    }
+
+    static func parseM3U(_ text: String) -> [IPTVChannel] {
+        var channels: [IPTVChannel] = []
+        var pendingName = ""
+        var pendingGroup = ""
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#EXTINF") {
+                if let comma = line.lastIndex(of: ",") {
+                    pendingName = String(line[line.index(after: comma)...])
+                        .trimmingCharacters(in: .whitespaces)
+                }
+                if let range = line.range(of: "group-title=\"") {
+                    let rest = line[range.upperBound...]
+                    if let end = rest.firstIndex(of: "\"") {
+                        pendingGroup = String(rest[..<end])
+                    }
+                }
+            } else if line.hasPrefix("http") {
+                channels.append(IPTVChannel(
+                    name: pendingName.isEmpty ? line : pendingName,
+                    urlString: line,
+                    group: pendingGroup
+                ))
+                pendingName = ""
+                pendingGroup = ""
+            }
+        }
+        return channels
+    }
+
+    private static func loadXtream(_ account: XtreamAccount) async -> [IPTVChannel] {
+        var server = account.server.trimmingCharacters(in: .whitespaces)
+        if server.hasSuffix("/") { server.removeLast() }
+        if !server.hasPrefix("http") { server = "http://" + server }
+        let user = account.username.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? account.username
+        let pass = account.password.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? account.password
+        let api = "\(server)/player_api.php?username=\(user)"
+            + "&password=\(pass)&action=get_live_streams"
+        guard let url = URL(string: api) else {
+            lastError = "Invalid Xtream server URL"
+            return []
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                lastError = "Xtream server replied HTTP \(http.statusCode)"
+                return []
+            }
+            guard let streams = try JSONSerialization.jsonObject(with: data)
+                    as? [[String: Any]] else {
+                lastError = "Xtream login failed or unexpected reply — check server, username, password"
+                return []
+            }
+            return streams.compactMap { stream in
+                guard let name = stream["name"] as? String else { return nil }
+                let streamID: String
+                if let id = stream["stream_id"] as? Int { streamID = String(id) }
+                else if let id = stream["stream_id"] as? String { streamID = id }
+                else { return nil }
+                return IPTVChannel(
+                    name: name,
+                    urlString: "\(server)/live/\(user)/\(pass)/\(streamID).m3u8",
+                    group: "Xtream"
+                )
+            }
+        } catch {
+            lastError = "Xtream connection failed: \(error.localizedDescription)"
+            return []
+        }
+    }
+}
+
+struct IPTVSettingsView: View {
+    @State private var channels = IPTVStore.manualChannels
+    @State private var playlistURL = IPTVStore.playlistURL
+    @State private var xtream = IPTVStore.xtream
+    @State private var newName = ""
+    @State private var newURL = ""
+    @State private var status = ""
+
+    var body: some View {
+        Form {
+            Section("Direct m3u8 Channel") {
+                TextField("Channel name", text: $newName)
+                TextField("https://…/stream.m3u8", text: $newURL)
+                    .keyboardType(.URL)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                Button("Add Channel") {
+                    let url = newURL.trimmingCharacters(in: .whitespaces)
+                    guard !url.isEmpty else { return }
+                    channels.append(IPTVChannel(
+                        name: newName.isEmpty ? url : newName, urlString: url))
+                    IPTVStore.manualChannels = channels
+                    newName = ""; newURL = ""
+                }
+                ForEach(channels) { channel in
+                    VStack(alignment: .leading) {
+                        Text(channel.name)
+                        Text(channel.urlString)
+                            .font(.caption).foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .onDelete { offsets in
+                    channels.remove(atOffsets: offsets)
+                    IPTVStore.manualChannels = channels
+                }
+            }
+            Section("M3U Playlist URL") {
+                TextField("https://…/playlist.m3u", text: $playlistURL)
+                    .keyboardType(.URL)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                Button("Save Playlist URL") { IPTVStore.playlistURL = playlistURL }
+            }
+            Section("Xtream Codes") {
+                TextField("Server (http://host:port)", text: $xtream.server)
+                    .keyboardType(.URL)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                TextField("Username", text: $xtream.username)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                SecureField("Password", text: $xtream.password)
+                Button("Save Xtream Account") { IPTVStore.xtream = xtream }
+            }
+            Section {
+                Button("Test Loading Channels") {
+                    status = "Loading…"
+                    Task {
+                        let loaded = await IPTVLoader.loadChannels()
+                        status = loaded.isEmpty && !IPTVLoader.lastError.isEmpty ? IPTVLoader.lastError : "Found \(loaded.count) channels"
+                    }
+                }
+                if !status.isEmpty {
+                    Text(status).font(.footnote).foregroundColor(.secondary)
+                }
+                Text("Channels appear in the Channels list on the car screen; tapping one plays it there.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+        }
+        .navigationTitle("IPTV")
+    }
+}
+
+
+/// YouTube sign-in on the iPhone. Uses the default website data store,
+/// so the session is shared with the car screen.
+struct YouTubeSignInView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.allowsInlineMediaPlayback = true
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// build 76 retry
