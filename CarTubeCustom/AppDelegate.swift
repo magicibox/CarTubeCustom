@@ -167,7 +167,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
-        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
         setupMap(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest
         if !isCarPlay { locationManager.requestWhenInUseAuthorization(); locationManager.startUpdatingLocation() }
         DebugLogger.log("loading youtube")
@@ -191,17 +191,15 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private func setupLogsButton() {
         toolbar.axis = .horizontal; toolbar.spacing = 4; toolbar.distribution = .fillEqually; toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolbar)
-        NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
+        toolbar.backgroundColor = UIColor.black.withAlphaComponent(0.55); toolbar.layer.cornerRadius = 24; toolbar.isLayoutMarginsRelativeArrangement = true; toolbar.layoutMargins = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        NSLayoutConstraint.activate([toolbar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10), toolbar.centerXAnchor.constraint(equalTo: view.centerXAnchor), toolbar.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.72), toolbar.heightAnchor.constraint(equalToConstant: 56)])
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com/?t=\(Int(Date().timeIntervalSince1970))")!)) })
         if isCarPlay { toolbar.addArrangedSubview(makeButton("Web") { [weak self] in self?.showWebsites() }); toolbar.addArrangedSubview(makeButton("Xtream") { [weak self] in self?.showXtream() }) }
         if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
         if isCarPlay {
-            toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
-            toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in self?.webView.reload() })
             toolbar.addArrangedSubview(makeButton("Prev") { [weak self] in self?.webView.evaluateJavaScript("history.back()", completionHandler: nil) })
             toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var n=document.querySelector('.ytp-next-button');if(n)n.click();else{var links=[].slice.call(document.querySelectorAll('a[href*=watch]'));if(links.length)links[Math.floor(Math.random()*Math.min(5,links.length))].click();}", completionHandler: nil) })
-            toolbar.addArrangedSubview(makeButton("AddFav") { [weak self] in self?.addFavorite() })
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
         } else {
             toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in
@@ -221,7 +219,7 @@ self.present(SignInViewController(), animated: true)
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.30)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
-        NSLayoutConstraint.activate([mapView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 44), mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor), mapView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), mapWidth])
+        NSLayoutConstraint.activate([mapView.topAnchor.constraint(equalTo: view.topAnchor), mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor), mapView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), mapWidth])
         mapBanner.text = "فعّل الموقع من الآيفون"; mapBanner.textColor = .white; mapBanner.backgroundColor = UIColor.black.withAlphaComponent(0.7); mapBanner.textAlignment = .center; mapBanner.numberOfLines = 2; mapBanner.font = .boldSystemFont(ofSize: 17); mapBanner.isUserInteractionEnabled = false; mapBanner.isHidden = true; mapBanner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapBanner)
         NSLayoutConstraint.activate([mapBanner.topAnchor.constraint(equalTo: mapView.topAnchor), mapBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), mapBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), mapBanner.heightAnchor.constraint(equalToConstant: 48)])
@@ -447,27 +445,38 @@ self.present(SignInViewController(), animated: true)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(alert, animated: true)
     }
     private static var cachedLibrary: IPTVLibrary?
+    private var xtreamTable: UITableView?
+    private var xtreamRows: [(String, () -> Void)] = []
+    private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
+        xtreamRows = rows
+        if xtreamTable == nil {
+            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
+            NSLayoutConstraint.activate([t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)])
+            xtreamTable = t
+        }
+        xtreamTable?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); view.bringSubviewToFront(toolbar)
+    }
     private func showXtream() {
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
         Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
     }
     private func showXtreamCategories(_ lib: IPTVLibrary) {
-        let alert = UIAlertController(title: "Xtream", message: nil, preferredStyle: .alert)
+        var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.xtreamTable?.isHidden = true })]
         for (title, items) in [("Live TV", lib.live), ("Movies", lib.movies), ("Series", lib.series)] {
-            alert.addAction(UIAlertAction(title: "\(title) (\(items.count))", style: .default) { [weak self] _ in self?.showXtreamGroups(title, items) })
+            rows.append(("\(title) (\(items.count))", { [weak self] in self?.showXtreamGroups(title, items) }))
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(alert, animated: true)
+        showXtreamRows("Xtream", rows)
     }
     private func showXtreamGroups(_ title: String, _ items: [IPTVChannel]) {
-        let groups = Dictionary(grouping: items, by: { $0.group.isEmpty ? "All" : $0.group })
-        let alert = UIAlertController(title: title, message: items.isEmpty ? "Empty" : nil, preferredStyle: .alert)
-        for name in groups.keys.sorted() { alert.addAction(UIAlertAction(title: "\(name) (\(groups[name]?.count ?? 0))", style: .default) { [weak self] _ in self?.showXtreamGroup(name, groups[name] ?? []) }) }
-        alert.addAction(UIAlertAction(title: "Back", style: .cancel) { [weak self] _ in self?.showXtream() }); present(alert, animated: true)
+        var order: [String] = []; for ch in items { let g = ch.group.isEmpty ? "All" : ch.group; if !order.contains(g) { order.append(g) } }
+        var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtream() })]
+        for name in order { let chans = items.filter { ($0.group.isEmpty ? "All" : $0.group) == name }; rows.append(("\(name) (\(chans.count))", { [weak self] in self?.showXtreamGroup(name, chans, title, items) })) }
+        showXtreamRows(title, rows)
     }
-    private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel]) {
-        let alert = UIAlertController(title: name, message: nil, preferredStyle: .alert)
-        for ch in channels { alert.addAction(UIAlertAction(title: ch.name, style: .default) { [weak self] _ in if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } }) }
-        alert.addAction(UIAlertAction(title: "Back", style: .cancel) { [weak self] _ in self?.showXtream() }); present(alert, animated: true)
+    private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel], _ catTitle: String = "Live TV", _ catItems: [IPTVChannel] = []) {
+        var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
+        for ch in channels { rows.append((ch.name, { [weak self] in if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } })) }
+        showXtreamRows(name, rows)
     }
     private func showKeyPrompt() {
         let alert = UIAlertController(title: "TomTom Key", message: "Paste your TomTom API key once", preferredStyle: .alert)
@@ -1114,4 +1123,12 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "kb" { keyboardBar.isHidden = false; searchLabel.isHidden = false; view.bringSubviewToFront(keyboardBar) }
     }
+}
+
+extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.backgroundColor = .clear; return c
+    }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { xtreamRows[indexPath.row].1() }
 }
