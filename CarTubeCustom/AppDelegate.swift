@@ -181,7 +181,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill"]
+        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill","Web":"globe","Xtream":"tv.fill"]
         var cfg = UIButton.Configuration.filled(); cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
         if let icon = icons[title] { cfg.image = UIImage(systemName: icon) } else { cfg.title = title }
         let b = UIButton(configuration: cfg); b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
@@ -193,7 +193,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com/?t=\(Int(Date().timeIntervalSince1970))")!)) })
-        if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
+        if isCarPlay { toolbar.addArrangedSubview(makeButton("Web") { [weak self] in self?.webView.load(URLRequest(url: URL(string: PageStore.urlString)!)) }); toolbar.addArrangedSubview(makeButton("Xtream") { [weak self] in self?.showXtream() }) }
+        if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
             toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in self?.webView.reload() })
@@ -440,6 +441,13 @@ self.present(SignInViewController(), animated: true)
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
         mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
     }
+    private func showXtream() {
+        Task { let lib = await IPTVLoader.loadLibrary(); await MainActor.run {
+            let alert = UIAlertController(title: "Xtream Channels", message: lib.live.isEmpty ? "No channels. Add Xtream on iPhone IPTV tab." : nil, preferredStyle: .alert)
+            for ch in lib.live.prefix(30) { alert.addAction(UIAlertAction(title: ch.name, style: .default) { [weak self] _ in if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } }) }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); self.present(alert, animated: true)
+        } }
+    }
     private func showKeyPrompt() {
         let alert = UIAlertController(title: "TomTom Key", message: "Paste your TomTom API key once", preferredStyle: .alert)
         alert.addTextField { $0.text = UserDefaults.standard.string(forKey: "tomtomKey"); $0.placeholder = "API key" }
@@ -476,7 +484,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func fetchRouteTomTom(to dest: CLLocationCoordinate2D, key: String) {
         guard let start = locationManager.location?.coordinate else { return }
-        let urlString = "https://api.tomtom.com/routing/1/calculateRoute/\(start.latitude),\(start.longitude):\(dest.latitude),\(dest.longitude)/json?key=\(key)&traffic=true&instructionsType=text&language=en-US"
+        let urlString = "https://api.tomtom.com/routing/1/calculateRoute/\(start.latitude),\(start.longitude):\(dest.latitude),\(dest.longitude)/json?key=\(key)&traffic=true&travelMode=car&routeType=fastest&instructionsType=text&language=en-US"
         guard let url = URL(string: urlString) else { fetchRouteOSRM(to: dest); return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -538,9 +546,15 @@ self.present(SignInViewController(), animated: true)
     }
     private func updateGuidance() {
         guard let here = locationManager.location, !steps.isEmpty else { return }
+        var nearestIdx = 0; var bestD = Double.greatestFiniteMagnitude
+        for (i, pt) in routePoints.enumerated() { let dd = here.distance(from: CLLocation(latitude: pt.latitude, longitude: pt.longitude)); if dd < bestD { bestD = dd; nearestIdx = i } }
         for step in steps.dropFirst() {
-            let d = here.distance(from: CLLocation(latitude: step.0.latitude, longitude: step.0.longitude))
-            if d > 25 {
+            var stepIdx = 0; var sb = Double.greatestFiniteMagnitude
+            for (i, pt) in routePoints.enumerated() { let dd = CLLocation(latitude: step.0.latitude, longitude: step.0.longitude).distance(from: CLLocation(latitude: pt.latitude, longitude: pt.longitude)); if dd < sb { sb = dd; stepIdx = i } }
+            var along = 0.0
+            if stepIdx > nearestIdx { for i in nearestIdx..<stepIdx { along += CLLocation(latitude: routePoints[i].latitude, longitude: routePoints[i].longitude).distance(from: CLLocation(latitude: routePoints[i+1].latitude, longitude: routePoints[i+1].longitude)) } }
+            let d = along
+            if stepIdx > nearestIdx && d > 25 {
                 let arrow = step.1.contains("left") ? "⬅️ Turn left" : (step.1.contains("right") ? "➡️ Turn right" : "⬆️ Continue straight")
                 let distText = d >= 1000 ? String(format: "%.1f km", d / 1000) : "\(Int(d)) m"
                 var remainKm = 0.0
@@ -635,6 +649,7 @@ struct SettingsView: View {
     @State private var sites = FavoritesStore.sites
     @State private var newName = ""
     @State private var newURL = ""
+    @State private var tomtomKey = UserDefaults.standard.string(forKey: "tomtomKey") ?? ""
 
     var body: some View {
         NavigationView {
@@ -679,6 +694,11 @@ struct SettingsView: View {
                         newName = ""
                         newURL = ""
                     }
+                }
+                Section("TomTom Maps Key") {
+                    TextField("Paste TomTom API key", text: $tomtomKey)
+                        .autocapitalization(.none).disableAutocorrection(true)
+                    Button("Save Key") { UserDefaults.standard.set(tomtomKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey") }
                 }
                 Section {
                     Text("Websites appear as buttons on the car screen. Swipe a website left to delete it.")
