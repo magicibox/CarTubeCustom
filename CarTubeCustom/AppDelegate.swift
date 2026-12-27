@@ -2,6 +2,7 @@ import UIKit
 import CarPlay
 import WebKit
 import AVFoundation
+import AVKit
 import CoreLocation
 import SafariServices
 import MapKit
@@ -461,23 +462,32 @@ self.present(SignInViewController(), animated: true)
     }
     private static var cachedLibrary: IPTVLibrary?
     private var xtreamTable: UITableView?
+    private var xtreamHeader: UIButton?
+    private var playerVC: AVPlayerViewController?
     private var xtreamRows: [(String, () -> Void)] = []
     private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
         xtreamRows = rows
         if xtreamTable == nil {
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
-            NSLayoutConstraint.activate([t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)])
+            let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
+            h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)])
             xtreamTable = t
         }
-        let header = UIButton(type: .system); header.setTitle("‹ Back    ✕", for: .normal); header.setTitleColor(.white, for: .normal); header.backgroundColor = UIColor(white: 0.25, alpha: 1); header.frame = CGRect(x: 0, y: 0, width: 300, height: 48); header.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside); xtreamTable?.tableHeaderView = header
-        xtreamTable?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); view.bringSubviewToFront(toolbar)
+        xtreamTable?.isHidden = false; xtreamHeader?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
     }
     private func showXtream() {
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
         Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
     }
+    private func playXtream(_ url: URL) {
+        if playerVC == nil { let vc = AVPlayerViewController(); vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
+            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.leadingAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)]) }
+        playerVC?.player = AVPlayer(url: url); playerVC?.player?.play(); playerVC?.view.isHidden = false
+        if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
+    }
     private func showXtreamCategories(_ lib: IPTVLibrary) {
-        var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.xtreamTable?.isHidden = true })]
+        var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true })]
         for (title, items) in [("Live TV", lib.live), ("Movies", lib.movies), ("Series", lib.series)] {
             rows.append(("\(title) (\(items.count))", { [weak self] in self?.showXtreamGroups(title, items) }))
         }
@@ -493,7 +503,7 @@ self.present(SignInViewController(), animated: true)
         var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
         for ch in channels { rows.append((ch.name, { [weak self] in
             if ch.kind == "series" { Task { let eps = await IPTVLoader.loadEpisodes(seriesID: ch.seriesID); await MainActor.run { self?.showXtreamGroup(ch.name, eps, catTitle, catItems) } }; return }
-            if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } })) }
+            if let u = URL(string: ch.urlString) { self?.playXtream(u) } })) }
         showXtreamRows(name, rows)
     }
     private func showKeyPrompt() {
