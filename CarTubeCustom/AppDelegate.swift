@@ -141,6 +141,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var routePoints: [CLLocationCoordinate2D] = []
     private var steps: [(CLLocationCoordinate2D, String, String)] = []
     private var lastDest: (String, CLLocationCoordinate2D)?
+    private var routeTimer: Timer?
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -419,8 +420,12 @@ self.present(SignInViewController(), animated: true)
             let sorted = Array(deduped.prefix(15))
             let alert = UIAlertController(title: "Choose destination", message: nil, preferredStyle: .alert)
             for entry in sorted {
-                alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km • %d min", entry.0, entry.2, max(1, Int(ceil(entry.2 * 2)))), style: .default) { _ in
+                alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km", entry.0, entry.2), style: .default) { _ in
                     self.lastDest = (entry.0, entry.1); self.fetchRoute(to: entry.1)
+                    self.routeTimer?.invalidate()
+                    self.routeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                        if let dest = self?.lastDest?.1, !(self?.mapView.isHidden ?? true) { self?.fetchRoute(to: dest) }
+                    }
                 })
             }
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -563,6 +568,7 @@ final class SignInViewController: UIViewController {
         super.viewDidLoad(); view.backgroundColor = .white
         let config = WKWebViewConfiguration(); config.websiteDataStore = .default(); config.allowsInlineMediaPlayback = true
         let webView = WKWebView(frame: .zero, configuration: config)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         webView.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(webView)
         let close = UIButton(type: .system); close.setTitle("Close", for: .normal); close.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(close)
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
