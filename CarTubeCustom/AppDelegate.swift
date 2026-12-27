@@ -482,7 +482,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func playXtream(_ url: URL) {
         if playerVC == nil { let vc = AVPlayerViewController(); vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
-            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.leadingAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)]) }
+            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.62)]) }
         playerVC?.player = AVPlayer(url: url); playerVC?.player?.play(); playerVC?.view.isHidden = false
         if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
     }
