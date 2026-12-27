@@ -156,7 +156,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = isCarPlay ? .all : []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
-        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play]');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.add(self, name: "kb")
         config.userContentController.addUserScript(script)
         webView = WKWebView(frame: .zero, configuration: config)
@@ -469,6 +469,7 @@ self.present(SignInViewController(), animated: true)
             NSLayoutConstraint.activate([t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)])
             xtreamTable = t
         }
+        let header = UIButton(type: .system); header.setTitle("‹ Back    ✕", for: .normal); header.setTitleColor(.white, for: .normal); header.backgroundColor = UIColor(white: 0.25, alpha: 1); header.frame = CGRect(x: 0, y: 0, width: 300, height: 48); header.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside); xtreamTable?.tableHeaderView = header
         xtreamTable?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); view.bringSubviewToFront(toolbar)
     }
     private func showXtream() {
@@ -490,7 +491,9 @@ self.present(SignInViewController(), animated: true)
     }
     private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel], _ catTitle: String = "Live TV", _ catItems: [IPTVChannel] = []) {
         var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
-        for ch in channels { rows.append((ch.name, { [weak self] in if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } })) }
+        for ch in channels { rows.append((ch.name, { [weak self] in
+            if ch.kind == "series" { Task { let eps = await IPTVLoader.loadEpisodes(seriesID: ch.seriesID); await MainActor.run { self?.showXtreamGroup(ch.name, eps, catTitle, catItems) } }; return }
+            if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } })) }
         showXtreamRows(name, rows)
     }
     private func showKeyPrompt() {
