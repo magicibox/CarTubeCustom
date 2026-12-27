@@ -199,7 +199,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in
                 guard let self = self else { return }
                 self.webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-                self.webView.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://m.youtube.com/")!))
+                self.webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
             })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
         }
@@ -241,7 +241,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func fillVideo() {
-        webView.evaluateJavaScript("var v=document.querySelector('video');if(v){document.body.style.background='#000';v.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;background:#000;z-index:99999';}", completionHandler: nil)
+        let js = "var v=document.querySelector('video');if(v){document.documentElement.style.background='#000';document.body.style.background='#000';v.style.cssText='position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;object-fit:cover!important;background:#000;z-index:99999!important';v.play();}"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.webView.evaluateJavaScript(js, completionHandler: nil) }
     }
     private func showPlaces() {
         var places = UserDefaults.standard.stringArray(forKey: "mapPlaces") ?? []
@@ -415,11 +417,11 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             var merged = resolved + self.directResults
             merged.sort { $0.2 < $1.2 }
             var seen: [String] = []; var deduped: [(String, CLLocationCoordinate2D, Double)] = []
-            for e in merged { let k = "\(e.0)-\(String(format: "%.3f", e.1.latitude))"; if !seen.contains(k) { seen.append(k); deduped.append(e) } }
+            for e in merged { let k = String(format: "%.3f-%.3f", e.1.latitude, e.1.longitude); if !seen.contains(k) { seen.append(k); deduped.append(e) } }
             let sorted = Array(deduped.prefix(15))
             let alert = UIAlertController(title: "Choose destination", message: nil, preferredStyle: .alert)
             for entry in sorted {
-                alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km", entry.0, entry.2), style: .default) { _ in
+                alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km • %d min", entry.0, entry.2, max(1, Int(ceil(entry.2 * 2)))), style: .default) { _ in
                     self.lastDest = (entry.0, entry.1); self.fetchRoute(to: entry.1)
                 })
             }
@@ -444,7 +446,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                     self.routeDuration = route.expectedTravelTime; self.routeDistance = max(route.distance, 1)
                     self.steps = route.steps.map { ($0.polyline.coordinates.first ?? dest, $0.instructions.lowercased().contains("left") ? "left" : ($0.instructions.lowercased().contains("right") ? "right" : "straight"), $0.instructions) }
                     self.routePoints = pts; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
-                    self.mapBanner.text = String(format: "%.1f km • %d min", route.distance / 1000, Int(route.expectedTravelTime / 60)); self.mapBanner.isHidden = false
+                    self.mapBanner.text = String(format: "%.1f km • %d min", route.distance / 1000, max(1, Int(ceil(route.expectedTravelTime / 60)))); self.mapBanner.isHidden = false
                     self.view.bringSubviewToFront(self.mapBanner)
                 }
             } else {
@@ -460,7 +462,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
                   let routes = obj["routes"] as? [[String: Any]], let route = routes.first,
                   let geom = route["geometry"] as? [String: Any], let coords = geom["coordinates"] as? [[Double]] else { return }
             let pts = coords.map { CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) }
-            let dist = (route["distance"] as? Double ?? 0) / 1000; let mins = Int((route["duration"] as? Double ?? 0) / 60)
+            let dist = (route["distance"] as? Double ?? 0) / 1000; let mins = max(1, Int(ceil((route["duration"] as? Double ?? 0) / 60)))
             var parsed: [(CLLocationCoordinate2D, String, String)] = []
             if let legs = route["legs"] as? [[String: Any]], let rawSteps = legs.first?["steps"] as? [[String: Any]] {
                 for st in rawSteps {
