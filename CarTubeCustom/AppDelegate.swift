@@ -198,7 +198,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         } else {
             toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in
                 guard let self = self else { return }
-                self.webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+                self.webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
                 self.webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
             })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
@@ -241,9 +241,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func fillVideo() {
-        let js = "var v=document.querySelector('video');if(v){document.documentElement.style.background='#000';document.body.style.background='#000';v.style.cssText='position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;object-fit:cover!important;background:#000;z-index:99999!important';v.play();}"
+        let js = "var v=document.querySelector('video');if(v){var r=v.getBoundingClientRect();var sc=Math.max(innerWidth/r.width,innerHeight/r.height);v.style.transform='scale('+sc+')';v.style.transformOrigin='center center';document.body.style.background='#000';}"
         webView.evaluateJavaScript(js, completionHandler: nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.webView.evaluateJavaScript(js, completionHandler: nil) }
     }
     private func showPlaces() {
         var places = UserDefaults.standard.stringArray(forKey: "mapPlaces") ?? []
@@ -416,8 +415,11 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             guard let self = self else { return }
             var merged = resolved + self.directResults
             merged.sort { $0.2 < $1.2 }
-            var seen: [String] = []; var deduped: [(String, CLLocationCoordinate2D, Double)] = []
-            for e in merged { let k = String(format: "%.3f-%.3f", e.1.latitude, e.1.longitude); if !seen.contains(k) { seen.append(k); deduped.append(e) } }
+            var deduped: [(String, CLLocationCoordinate2D, Double)] = []
+            for e in merged {
+                let loc = CLLocation(latitude: e.1.latitude, longitude: e.1.longitude)
+                if !deduped.contains(where: { CLLocation(latitude: $0.1.latitude, longitude: $0.1.longitude).distance(from: loc) < 300 }) { deduped.append(e) }
+            }
             let sorted = Array(deduped.prefix(15))
             let alert = UIAlertController(title: "Choose destination", message: nil, preferredStyle: .alert)
             for entry in sorted {
