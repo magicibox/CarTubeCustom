@@ -209,9 +209,24 @@ self.present(SignInViewController(), animated: true)
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
             toolbar.addArrangedSubview(makeButton("Key") { [weak self] in self?.showKeyPrompt() })
         }
+        let handle = UIButton(type: .system); handle.setImage(UIImage(systemName: "ellipsis.circle.fill"), for: .normal); handle.tintColor = UIColor.white.withAlphaComponent(0.85); handle.backgroundColor = UIColor.black.withAlphaComponent(0.45); handle.layer.cornerRadius = 22; handle.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(handle)
+        NSLayoutConstraint.activate([handle.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12), handle.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), handle.widthAnchor.constraint(equalToConstant: 44), handle.heightAnchor.constraint(equalToConstant: 44)])
+        handle.addAction(UIAction { [weak self] _ in self?.showToolbar() }, for: .touchUpInside)
+        showToolbar()
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
         NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
+    }
+    private var toolbarTimer: Timer?
+    private func showToolbar() {
+        toolbar.isHidden = false
+        UIView.animate(withDuration: 0.25) { self.toolbar.alpha = 1 }
+        view.bringSubviewToFront(toolbar)
+        toolbarTimer?.invalidate()
+        toolbarTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            UIView.animate(withDuration: 0.35, animations: { self.toolbar.alpha = 0 }) { _ in self.toolbar.isHidden = true }
+        }
     }
     private func setupMap() {
         mapView = TileMapView(frame: .zero)
