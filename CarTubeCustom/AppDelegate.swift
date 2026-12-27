@@ -178,7 +178,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
-        if !mapView.isHidden { fillVideo() }
+        webView.evaluateJavaScript("document.querySelectorAll('a,button').forEach(function(e){if(e.textContent.includes('فتح تطبيق')||e.textContent.includes('Open app'))e.style.display='none';});", completionHandler: nil); if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
         let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill","Web":"globe","Xtream":"tv.fill"]
@@ -193,7 +193,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         NSLayoutConstraint.activate([toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4), toolbar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8), toolbar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), toolbar.heightAnchor.constraint(equalToConstant: 36)])
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com/?t=\(Int(Date().timeIntervalSince1970))")!)) })
-        if isCarPlay { toolbar.addArrangedSubview(makeButton("Web") { [weak self] in self?.webView.load(URLRequest(url: URL(string: PageStore.urlString)!)) }); toolbar.addArrangedSubview(makeButton("Xtream") { [weak self] in self?.showXtream() }) }
+        if isCarPlay { toolbar.addArrangedSubview(makeButton("Web") { [weak self] in self?.showWebsites() }); toolbar.addArrangedSubview(makeButton("Xtream") { [weak self] in self?.showXtream() }) }
         if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Back") { [weak self] in self?.webView.goBack() })
@@ -202,7 +202,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
             toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var n=document.querySelector('.ytp-next-button');if(n)n.click();else{var links=[].slice.call(document.querySelectorAll('a[href*=watch]'));if(links.length)links[Math.floor(Math.random()*Math.min(5,links.length))].click();}", completionHandler: nil) })
             toolbar.addArrangedSubview(makeButton("AddFav") { [weak self] in self?.addFavorite() })
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
-            toolbar.addArrangedSubview(makeButton("DelFav") { [weak self] in self?.showFavorites(delete: true) })
         } else {
             toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in
                 guard let self = self else { return }
@@ -244,7 +243,7 @@ self.present(SignInViewController(), animated: true)
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func fillVideo() {
-        let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:cover!important;background:#000!important;z-index:9999!important}';document.body.style.background='#000';"
+        let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:9999!important}';document.body.style.background='#000';"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
     private func showPlaces() {
@@ -441,12 +440,23 @@ self.present(SignInViewController(), animated: true)
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
         mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
     }
+    private func showWebsites() {
+        let alert = UIAlertController(title: "Websites", message: nil, preferredStyle: .alert)
+        for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if let u = URL(string: site.urlString) { self?.webView.load(URLRequest(url: u)) } }) }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(alert, animated: true)
+    }
     private func showXtream() {
         Task { let lib = await IPTVLoader.loadLibrary(); await MainActor.run {
-            let alert = UIAlertController(title: "Xtream Channels", message: lib.live.isEmpty ? "No channels. Add Xtream on iPhone IPTV tab." : nil, preferredStyle: .alert)
-            for ch in lib.live.prefix(30) { alert.addAction(UIAlertAction(title: ch.name, style: .default) { [weak self] _ in if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } }) }
+            let groups = Dictionary(grouping: lib.live, by: { $0.group.isEmpty ? "Channels" : $0.group })
+            let alert = UIAlertController(title: "Xtream Groups", message: lib.live.isEmpty ? "No channels. Add Xtream on iPhone IPTV tab." : nil, preferredStyle: .alert)
+            for name in groups.keys.sorted() { alert.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in self?.showXtreamGroup(name, groups[name] ?? []) }) }
             alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); self.present(alert, animated: true)
         } }
+    }
+    private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel]) {
+        let alert = UIAlertController(title: name, message: nil, preferredStyle: .alert)
+        for ch in channels { alert.addAction(UIAlertAction(title: ch.name, style: .default) { [weak self] _ in if let u = URL(string: ch.urlString) { self?.webView.load(URLRequest(url: u)) } }) }
+        alert.addAction(UIAlertAction(title: "Back", style: .cancel) { [weak self] _ in self?.showXtream() }); present(alert, animated: true)
     }
     private func showKeyPrompt() {
         let alert = UIAlertController(title: "TomTom Key", message: "Paste your TomTom API key once", preferredStyle: .alert)
@@ -647,8 +657,10 @@ enum FavoritesStore {
 }
 struct SettingsView: View {
     @State private var sites = FavoritesStore.sites
+    @State private var savedSite = false
     @State private var newName = ""
     @State private var newURL = ""
+    @State private var savedKey = false
     @State private var tomtomKey = UserDefaults.standard.string(forKey: "tomtomKey") ?? ""
 
     var body: some View {
@@ -683,7 +695,7 @@ struct SettingsView: View {
                         .keyboardType(.URL)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
-                    Button("Add") {
+                    Button(savedSite ? "Saved ✓" : "Add") { savedSite = true;
                         let url = newURL.trimmingCharacters(in: .whitespaces)
                         guard !url.isEmpty else { return }
                         sites.append(FavoriteSite(
@@ -696,9 +708,9 @@ struct SettingsView: View {
                     }
                 }
                 Section("TomTom Maps Key") {
-                    TextField("Paste TomTom API key", text: $tomtomKey)
+                    SecureField("Paste TomTom API key", text: $tomtomKey)
                         .autocapitalization(.none).disableAutocorrection(true)
-                    Button("Save Key") { UserDefaults.standard.set(tomtomKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey") }
+                    Button(savedKey ? "Saved ✓" : "Save Key") { UserDefaults.standard.set(tomtomKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey"); savedKey = true }
                 }
                 Section {
                     Text("Websites appear as buttons on the car screen. Swipe a website left to delete it.")
@@ -997,6 +1009,9 @@ struct IPTVSettingsView: View {
     @State private var newName = ""
     @State private var newURL = ""
     @State private var status = ""
+    @State private var savedPlaylist = false
+    @State private var savedXtream = false
+    @State private var savedChannel = false
 
     var body: some View {
         Form {
@@ -1006,7 +1021,7 @@ struct IPTVSettingsView: View {
                     .keyboardType(.URL)
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
-                Button("Add Channel") {
+                Button(savedChannel ? "Saved ✓" : "Add Channel") { savedChannel = true;
                     let url = newURL.trimmingCharacters(in: .whitespaces)
                     guard !url.isEmpty else { return }
                     channels.append(IPTVChannel(
@@ -1032,7 +1047,7 @@ struct IPTVSettingsView: View {
                     .keyboardType(.URL)
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
-                Button("Save Playlist URL") { IPTVStore.playlistURL = playlistURL }
+                Button(savedPlaylist ? "Saved ✓" : "Save Playlist URL") { IPTVStore.playlistURL = playlistURL; savedPlaylist = true }
             }
             Section("Xtream Codes") {
                 TextField("Server (http://host:port)", text: $xtream.server)
@@ -1043,7 +1058,7 @@ struct IPTVSettingsView: View {
                     .autocapitalization(.none)
                     .disableAutocorrection(true)
                 SecureField("Password", text: $xtream.password)
-                Button("Save Xtream Account") { IPTVStore.xtream = xtream }
+                Button(savedXtream ? "Saved ✓" : "Save Xtream Account") { IPTVStore.xtream = xtream; savedXtream = true }
             }
             Section {
                 Button("Test Loading Channels") {
