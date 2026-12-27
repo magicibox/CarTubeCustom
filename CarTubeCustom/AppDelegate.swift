@@ -151,6 +151,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.mediaTypesRequiringUserActionForPlayback = isCarPlay ? .all : []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
         let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.addUserScript(script)
         webView = WKWebView(frame: .zero, configuration: config)
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
@@ -198,8 +199,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         } else {
             toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in
                 guard let self = self else { return }
-                self.webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-                self.webView.load(URLRequest(url: URL(string: "https://www.youtube.com")!))
+self.present(SignInViewController(), animated: true)
             })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
             toolbar.addArrangedSubview(makeButton("Key") { [weak self] in self?.showKeyPrompt() })
@@ -237,7 +237,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func fillVideo() {
-        let js = "var v=document.querySelector('video');if(v){var r=v.getBoundingClientRect();var sc=Math.max(innerWidth/r.width,innerHeight/r.height);v.style.transform='scale('+sc+')';v.style.transformOrigin='center center';document.body.style.background='#000';}"
+        let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:cover!important;background:#000!important;z-index:9999!important}';document.body.style.background='#000';"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
     private func showPlaces() {
