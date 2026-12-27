@@ -19,7 +19,7 @@ targets:
       - sdk: AVKit.framework
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.local.cartubecustom
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.carbrowser
         PRODUCT_NAME: CarTubeCustom
         INFOPLIST_FILE: CarTubeCustom/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"

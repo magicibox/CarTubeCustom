@@ -5,7 +5,7 @@
 	<key>SBStarkCapable</key>
 	<true/>
 	<key>application-identifier</key>
-	<string>ABCDE12345.com.local.cartubecustom</string>
+	<string>ABCDE12345.com.local.carbrowser</string>
 	<key>com.apple.backboard.displaybrightness</key>
 	<true/>
 	<key>com.apple.developer.team-identifier</key>
@@ -20,7 +20,7 @@
 	<true/>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>ABCDE12345.com.local.cartubecustom</string>
+		<string>ABCDE12345.com.local.carbrowser</string>
 	</array>
 	<key>platform-application</key>
 	<true/>
