@@ -155,7 +155,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.backgroundColor = .black
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = isCarPlay ? .all : []
+        config.mediaTypesRequiringUserActionForPlayback = []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
         let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play],.play-button,.btn-play');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.add(self, name: "kb")
@@ -496,7 +496,7 @@ self.present(SignInViewController(), animated: true)
         if fullBtn == nil { let b = UIButton(type: .system); b.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.3, alpha: 0.9); b.layer.cornerRadius = 22; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); fullBtn = b
             b.addAction(UIAction { [weak self] _ in self?.togglePlayerFull() }, for: .touchUpInside)
             NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44), b.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12)]) }
-        if let b = fullBtn { view.bringSubviewToFront(b) }
+        fullBtn?.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true }
     }
     private var fullBtn: UIButton?
