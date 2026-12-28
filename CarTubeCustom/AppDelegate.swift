@@ -483,8 +483,21 @@ self.present(SignInViewController(), animated: true)
     private func playXtream(_ url: URL) {
         if playerVC == nil { let vc = AVPlayerViewController(); vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
             NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.62)]) }
-        playerVC?.player = AVPlayer(url: url); playerVC?.player?.play(); playerVC?.view.isHidden = false
+        if playerVC?.player == nil { playerVC?.player = AVPlayer() }
+        playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false
         if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
+        if fullBtn == nil { let b = UIButton(type: .system); b.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor.black.withAlphaComponent(0.5); b.layer.cornerRadius = 22; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); fullBtn = b
+            b.addAction(UIAction { [weak self] _ in self?.togglePlayerFull() }, for: .touchUpInside)
+            NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44), b.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12)]) }
+        if let b = fullBtn { view.bringSubviewToFront(b) }
+    }
+    private var fullBtn: UIButton?
+    private var playerFull = false
+    private func togglePlayerFull() {
+        playerFull.toggle()
+        xtreamTable?.isHidden = playerFull; xtreamHeader?.isHidden = playerFull
+        playerVC?.view.constraints.forEach { if $0.firstAttribute == .width { $0.isActive = false } }
+        playerVC?.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: playerFull ? 1.0 : 0.62).isActive = true
     }
     private func showXtreamCategories(_ lib: IPTVLibrary) {
         var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true })]
