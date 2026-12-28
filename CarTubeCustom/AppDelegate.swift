@@ -516,7 +516,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in if self?.webView.canGoBack == true { self?.webView.goBack() } }, for: .touchUpInside)
             NSLayoutConstraint.activate([c.widthAnchor.constraint(equalToConstant: 40), c.heightAnchor.constraint(equalToConstant: 40), c.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10), c.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10), b.widthAnchor.constraint(equalToConstant: 40), b.heightAnchor.constraint(equalToConstant: 40), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10)])
         }
-        closeBtn?.isHidden = false; backBtn?.isHidden = false
+        closeBtn?.isHidden = true; backBtn?.isHidden = true
         if let c = closeBtn { view.bringSubviewToFront(c) }; if let b = backBtn { view.bringSubviewToFront(b) }
     }
     private var homeView: UIView?
