@@ -157,7 +157,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = isCarPlay ? .all : []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
-        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play]');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play],.play-button,.btn-play');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.add(self, name: "kb")
         config.userContentController.addUserScript(script)
         webView = WKWebView(frame: .zero, configuration: config)
@@ -201,6 +201,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Prev") { [weak self] in self?.webView.evaluateJavaScript("history.back()", completionHandler: nil) })
             toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var n=document.querySelector('.ytp-next-button');if(n)n.click();else{var links=[].slice.call(document.querySelectorAll('a[href*=watch]'));if(links.length)links[Math.floor(Math.random()*Math.min(5,links.length))].click();}", completionHandler: nil) })
+            toolbar.addArrangedSubview(makeButton("Reload") { [weak self] in if let u = self?.lastXtreamURL { self?.playXtream(u) } else { self?.webView.reload() } })
             toolbar.addArrangedSubview(makeButton("Favs") { [weak self] in self?.showFavorites(delete: false) })
         } else {
             toolbar.addArrangedSubview(makeButton("SignIn") { [weak self] in
@@ -484,7 +485,8 @@ self.present(SignInViewController(), animated: true)
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
         Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
     }
-    private func playXtream(_ url: URL) {
+    private var lastXtreamURL: URL?
+    private func playXtream(_ url: URL) { lastXtreamURL = url
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
         if playerVC == nil { let vc = AVPlayerViewController(); vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
             NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
@@ -514,7 +516,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in if self?.webView.canGoBack == true { self?.webView.goBack() } }, for: .touchUpInside)
             NSLayoutConstraint.activate([c.widthAnchor.constraint(equalToConstant: 40), c.heightAnchor.constraint(equalToConstant: 40), c.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10), c.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10), b.widthAnchor.constraint(equalToConstant: 40), b.heightAnchor.constraint(equalToConstant: 40), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10)])
         }
-        closeBtn?.isHidden = false; backBtn?.isHidden = false
+        closeBtn?.isHidden = true; backBtn?.isHidden = true
         if let c = closeBtn { view.bringSubviewToFront(c) }; if let b = backBtn { view.bringSubviewToFront(b) }
     }
     private var homeView: UIView?
