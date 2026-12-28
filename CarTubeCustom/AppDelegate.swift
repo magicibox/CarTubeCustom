@@ -482,7 +482,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func playXtream(_ url: URL) {
         if playerVC == nil { let vc = AVPlayerViewController(); vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
-            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.62)]) }
+            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
         if playerVC?.player == nil { playerVC?.player = AVPlayer() }
         playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false
         if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
@@ -490,6 +490,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.togglePlayerFull() }, for: .touchUpInside)
             NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44), b.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12)]) }
         if let b = fullBtn { view.bringSubviewToFront(b) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true }
     }
     private var fullBtn: UIButton?
     private var playerFull = false
