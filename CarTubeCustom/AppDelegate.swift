@@ -474,9 +474,13 @@ self.present(SignInViewController(), animated: true)
             NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.38)])
             xtreamTable = t
         }
-        xtreamTable?.isHidden = false; xtreamHeader?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
+        xtreamTable?.isHidden = false; xtreamHeader?.isHidden = false; addCloseBack(); xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
     }
     private func showXtream() {
+        webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
+        if playerVC == nil { let vc = AVPlayerViewController(); vc.view.backgroundColor = .black; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
+            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
+        playerVC?.view.isHidden = false; playerVC?.view.backgroundColor = .black
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
         Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
     }
@@ -501,6 +505,18 @@ self.present(SignInViewController(), animated: true)
         playerVC?.view.constraints.forEach { if $0.firstAttribute == .width { $0.isActive = false } }
         playerVC?.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: playerFull ? 1.0 : 0.62).isActive = true
     }
+    private var closeBtn: UIButton?; private var backBtn: UIButton?
+    private func addCloseBack() {
+        if closeBtn == nil {
+            let c = UIButton(type: .system); c.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal); c.tintColor = .white; c.backgroundColor = UIColor.black.withAlphaComponent(0.5); c.layer.cornerRadius = 20; c.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(c); closeBtn = c
+            c.addAction(UIAction { [weak self] _ in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil); self?.showHome() }, for: .touchUpInside)
+            let b = UIButton(type: .system); b.setImage(UIImage(systemName: "chevron.backward.circle.fill"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor.black.withAlphaComponent(0.5); b.layer.cornerRadius = 20; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); backBtn = b
+            b.addAction(UIAction { [weak self] _ in if self?.webView.canGoBack == true { self?.webView.goBack() } }, for: .touchUpInside)
+            NSLayoutConstraint.activate([c.widthAnchor.constraint(equalToConstant: 40), c.heightAnchor.constraint(equalToConstant: 40), c.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10), c.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10), b.widthAnchor.constraint(equalToConstant: 40), b.heightAnchor.constraint(equalToConstant: 40), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10)])
+        }
+        closeBtn?.isHidden = false; backBtn?.isHidden = false
+        if let c = closeBtn { view.bringSubviewToFront(c) }; if let b = backBtn { view.bringSubviewToFront(b) }
+    }
     private var homeView: UIView?
     private func showHome() {
         homeView?.removeFromSuperview()
@@ -510,7 +526,7 @@ self.present(SignInViewController(), animated: true)
         func tile(_ name: String, _ icon: String, _ action: @escaping () -> Void) {
             var cfg = UIButton.Configuration.filled(); cfg.title = name; cfg.image = UIImage(systemName: icon); cfg.imagePlacement = .top; cfg.imagePadding = 12; cfg.baseBackgroundColor = UIColor(white: 0.3, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .large
             let b = UIButton(configuration: cfg); b.heightAnchor.constraint(equalToConstant: 150).isActive = true
-            b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; action() }, for: .touchUpInside)
+            b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; self?.addCloseBack(); action() }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
         tile("YouTube", "play.rectangle.fill") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
