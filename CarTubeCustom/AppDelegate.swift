@@ -449,7 +449,7 @@ self.present(SignInViewController(), animated: true)
                     }
                 })
             }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() })
             self.present(alert, animated: true)
         }
     }
@@ -459,7 +459,7 @@ self.present(SignInViewController(), animated: true)
     private func showWebsites() {
         let alert = UIAlertController(title: "Websites", message: nil, preferredStyle: .alert)
         for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if let u = URL(string: site.urlString) { self?.webView.isHidden = false; self?.webView.load(URLRequest(url: u)) } }) }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(alert, animated: true)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() }); present(alert, animated: true)
     }
     private static var cachedLibrary: IPTVLibrary?
     private var xtreamTable: UITableView?
@@ -472,7 +472,7 @@ self.present(SignInViewController(), animated: true)
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.5), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.5)])
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.34), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.34)])
             xtreamTable = t
         }
         xtreamTable?.isHidden = false; xtreamHeader?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
@@ -516,7 +516,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in if self?.webView.canGoBack == true { self?.webView.goBack() } }, for: .touchUpInside)
             NSLayoutConstraint.activate([c.widthAnchor.constraint(equalToConstant: 40), c.heightAnchor.constraint(equalToConstant: 40), c.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10), c.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10), b.widthAnchor.constraint(equalToConstant: 40), b.heightAnchor.constraint(equalToConstant: 40), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10)])
         }
-        closeBtn?.isHidden = true; backBtn?.isHidden = true
+        closeBtn?.isHidden = false; backBtn?.isHidden = false
         if let c = closeBtn { view.bringSubviewToFront(c) }; if let b = backBtn { view.bringSubviewToFront(b) }
     }
     private var homeView: UIView?
@@ -562,7 +562,7 @@ self.present(SignInViewController(), animated: true)
         alert.addAction(UIAlertAction(title: "Save", style: .default) { _ in
             UserDefaults.standard.set(alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey")
         })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() })
         present(alert, animated: true)
     }
     private func fetchRoute(to dest: CLLocationCoordinate2D) {
