@@ -491,7 +491,7 @@ self.present(SignInViewController(), animated: true)
         if playerVC?.player == nil { playerVC?.player = AVPlayer() }
         playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false
         if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
-        if fullBtn == nil { let b = UIButton(type: .system); b.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor.black.withAlphaComponent(0.5); b.layer.cornerRadius = 22; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); fullBtn = b
+        if fullBtn == nil { let b = UIButton(type: .system); b.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.3, alpha: 0.9); b.layer.cornerRadius = 22; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); fullBtn = b
             b.addAction(UIAction { [weak self] _ in self?.togglePlayerFull() }, for: .touchUpInside)
             NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44), b.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12)]) }
         if let b = fullBtn { view.bringSubviewToFront(b) }
@@ -508,9 +508,9 @@ self.present(SignInViewController(), animated: true)
     private var closeBtn: UIButton?; private var backBtn: UIButton?
     private func addCloseBack() {
         if closeBtn == nil {
-            let c = UIButton(type: .system); c.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal); c.tintColor = .white; c.backgroundColor = UIColor.black.withAlphaComponent(0.5); c.layer.cornerRadius = 20; c.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(c); closeBtn = c
+            let c = UIButton(type: .system); c.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal); c.tintColor = .white; c.backgroundColor = UIColor(white: 0.3, alpha: 0.9); c.layer.cornerRadius = 20; c.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(c); closeBtn = c
             c.addAction(UIAction { [weak self] _ in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil); self?.showHome() }, for: .touchUpInside)
-            let b = UIButton(type: .system); b.setImage(UIImage(systemName: "chevron.backward.circle.fill"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor.black.withAlphaComponent(0.5); b.layer.cornerRadius = 20; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); backBtn = b
+            let b = UIButton(type: .system); b.setImage(UIImage(systemName: "chevron.backward.circle.fill"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.3, alpha: 0.9); b.layer.cornerRadius = 20; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); backBtn = b
             b.addAction(UIAction { [weak self] _ in if self?.webView.canGoBack == true { self?.webView.goBack() } }, for: .touchUpInside)
             NSLayoutConstraint.activate([c.widthAnchor.constraint(equalToConstant: 40), c.heightAnchor.constraint(equalToConstant: 40), c.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10), c.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10), b.widthAnchor.constraint(equalToConstant: 40), b.heightAnchor.constraint(equalToConstant: 40), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10), b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10)])
         }
@@ -529,9 +529,9 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; self?.addCloseBack(); action() }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
-        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
-        tile("TV", "tv.fill") { [weak self] in self?.showXtream() }
-        tile("Web", "globe") { [weak self] in self?.showWebsites() }
+        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
+        tile("TV", "tv.fill") { [weak self] in self?.webView.isHidden = true; self?.showXtream() }
+        tile("Web", "globe") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.showWebsites() }
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor), title.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 30), title.centerXAnchor.constraint(equalTo: v.centerXAnchor), stack.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 40), stack.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 60), stack.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -60)])
     }
     private func showXtreamCategories(_ lib: IPTVLibrary) {
