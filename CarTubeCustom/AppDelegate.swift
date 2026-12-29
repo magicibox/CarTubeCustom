@@ -480,7 +480,7 @@ self.present(SignInViewController(), animated: true)
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
             NSLayoutConstraint.activate([r.topAnchor.constraint(equalTo: view.topAnchor), r.heightAnchor.constraint(equalToConstant: 48), r.leadingAnchor.constraint(equalTo: h.trailingAnchor), r.widthAnchor.constraint(equalToConstant: 56)])
         }
-        xtreamTable?.isHidden = false; xtreamHeader?.isHidden = false; refreshBtn?.isHidden = false; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
+        xtreamTable?.isHidden = false; xtreamHeader?.isHidden = true; refreshBtn?.isHidden = true; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
     }
     private func showXtream() {
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
@@ -501,10 +501,11 @@ self.present(SignInViewController(), animated: true)
         fullBtn?.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.refreshBtn?.isHidden = true }
         toolbar.isHidden = true
+        if playerVC?.view.gestureRecognizers?.isEmpty ?? true { let tap = UITapGestureRecognizer(target: self, action: #selector(toggleChannelList)); playerVC?.view.addGestureRecognizer(tap) }
         if channelBackBtn == nil { let b = UIButton(type: .system); b.setImage(UIImage(systemName: "chevron.backward"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.3, alpha: 0.9); b.layer.cornerRadius = 22; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); channelBackBtn = b
             b.addAction(UIAction { [weak self] _ in self?.xtreamTable?.isHidden = false; self?.xtreamHeader?.isHidden = false; self?.refreshBtn?.isHidden = false; if let t = self?.xtreamTable { self?.view.bringSubviewToFront(t) }; if let h = self?.xtreamHeader { self?.view.bringSubviewToFront(h) }; if let r = self?.refreshBtn { self?.view.bringSubviewToFront(r) } }, for: .touchUpInside)
             NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12), b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44)]) }
-        channelBackBtn?.isHidden = false; if let b = channelBackBtn { view.bringSubviewToFront(b) }
+        channelBackBtn?.isHidden = true; if let b = channelBackBtn { view.bringSubviewToFront(b) }
         let rc = MPRemoteCommandCenter.shared()
         rc.nextTrackCommand.isEnabled = true; rc.previousTrackCommand.isEnabled = true
         rc.nextTrackCommand.removeTarget(nil); rc.previousTrackCommand.removeTarget(nil)
@@ -512,6 +513,7 @@ self.present(SignInViewController(), animated: true)
         rc.previousTrackCommand.addTarget { [weak self] _ in self?.stepChannel(-1); return .success }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Magicibox", MPNowPlayingInfoPropertyPlaybackRate: 1.0]
     }
+    @objc private func toggleChannelList() { let show = xtreamTable?.isHidden ?? true; xtreamTable?.isHidden = !show; if show, let t = xtreamTable { view.bringSubviewToFront(t) } }
     private func stepChannel(_ d: Int) { guard !channelURLs.isEmpty, let cur = lastXtreamURL, let i = channelURLs.firstIndex(of: cur) else { return }; playXtream(channelURLs[(i + d + channelURLs.count) % channelURLs.count]) }
     private var fullBtn: UIButton?; private var channelBackBtn: UIButton?; private var refreshBtn: UIButton?
     private var playerFull = false
@@ -554,7 +556,7 @@ self.present(SignInViewController(), animated: true)
         showXtreamRows(title, rows)
     }
     private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel], _ catTitle: String = "Live TV", _ catItems: [IPTVChannel] = []) {
-        var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
+        var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.channelActive = false; self?.xtreamTable?.isHidden = true; self?.playerVC?.player?.pause(); self?.playerVC?.player?.replaceCurrentItem(with: nil); self?.playerVC?.view.isHidden = true; self?.showHome() }), ("↻ Refresh channel", { [weak self] in if let u = self?.lastXtreamURL { self?.playXtream(u) } }), ("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
         channelURLs = channels.compactMap { URL(string: $0.urlString) }
         for ch in channels { rows.append((ch.name, { [weak self] in
             if ch.kind == "series" { Task { let eps = await IPTVLoader.loadEpisodes(seriesID: ch.seriesID); await MainActor.run { self?.showXtreamGroup(ch.name, eps, catTitle, catItems) } }; return }
