@@ -7,6 +7,7 @@ import CoreLocation
 import SafariServices
 import MapKit
 import SwiftUI
+import MediaPlayer
 
 
 enum DebugLogger {
@@ -473,7 +474,7 @@ self.present(SignInViewController(), animated: true)
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.34), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.34)])
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42)])
             xtreamTable = t
             let r = UIButton(type: .system); r.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal); r.tintColor = .white; r.backgroundColor = UIColor(white: 0.25, alpha: 1); r.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(r); refreshBtn = r
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
@@ -489,7 +490,7 @@ self.present(SignInViewController(), animated: true)
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
         Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
     }
-    private var lastXtreamURL: URL?
+    private var lastXtreamURL: URL?; private var channelURLs: [URL] = []
     private func playXtream(_ url: URL) { lastXtreamURL = url; channelActive = true
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
         if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
@@ -504,7 +505,14 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.xtreamTable?.isHidden = false; self?.xtreamHeader?.isHidden = false; self?.refreshBtn?.isHidden = false; if let t = self?.xtreamTable { self?.view.bringSubviewToFront(t) }; if let h = self?.xtreamHeader { self?.view.bringSubviewToFront(h) }; if let r = self?.refreshBtn { self?.view.bringSubviewToFront(r) } }, for: .touchUpInside)
             NSLayoutConstraint.activate([b.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12), b.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12), b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44)]) }
         channelBackBtn?.isHidden = false; if let b = channelBackBtn { view.bringSubviewToFront(b) }
+        let rc = MPRemoteCommandCenter.shared()
+        rc.nextTrackCommand.isEnabled = true; rc.previousTrackCommand.isEnabled = true
+        rc.nextTrackCommand.removeTarget(nil); rc.previousTrackCommand.removeTarget(nil)
+        rc.nextTrackCommand.addTarget { [weak self] _ in self?.stepChannel(1); return .success }
+        rc.previousTrackCommand.addTarget { [weak self] _ in self?.stepChannel(-1); return .success }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Magicibox", MPNowPlayingInfoPropertyPlaybackRate: 1.0]
     }
+    private func stepChannel(_ d: Int) { guard !channelURLs.isEmpty, let cur = lastXtreamURL, let i = channelURLs.firstIndex(of: cur) else { return }; playXtream(channelURLs[(i + d + channelURLs.count) % channelURLs.count]) }
     private var fullBtn: UIButton?; private var channelBackBtn: UIButton?; private var refreshBtn: UIButton?
     private var playerFull = false
     private func togglePlayerFull() {
@@ -547,6 +555,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel], _ catTitle: String = "Live TV", _ catItems: [IPTVChannel] = []) {
         var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
+        channelURLs = channels.compactMap { URL(string: $0.urlString) }
         for ch in channels { rows.append((ch.name, { [weak self] in
             if ch.kind == "series" { Task { let eps = await IPTVLoader.loadEpisodes(seriesID: ch.seriesID); await MainActor.run { self?.showXtreamGroup(ch.name, eps, catTitle, catItems) } }; return }
             if let u = URL(string: ch.urlString) { self?.playXtream(u) } })) }
@@ -1202,8 +1211,9 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
 extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.backgroundColor = .clear; return c
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 15); c.textLabel?.numberOfLines = 1; c.backgroundColor = .clear; c.selectionStyle = .none; return c
     }
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 36 }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { xtreamRows[indexPath.row].1() }
 }
 
