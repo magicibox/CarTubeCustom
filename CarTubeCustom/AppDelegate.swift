@@ -564,12 +564,14 @@ self.present(SignInViewController(), animated: true)
         stack.removeArrangedSubview(webView); stack.removeArrangedSubview(maps)
         if first === webView { stack.addArrangedSubview(maps); stack.addArrangedSubview(webView) }
         else { stack.addArrangedSubview(webView); stack.addArrangedSubview(maps) }
-        let big = stack.arrangedSubviews[0], small = stack.arrangedSubviews[1]
+        let big = stack.arrangedSubviews[0] as! WKWebView
+        let small = stack.arrangedSubviews[1] as! WKWebView
         NSLayoutConstraint.activate([
             big.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.70),
             small.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.30)
         ])
-        small.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(m => m.muted = true)", completionHandler: nil)
+        big.evaluateJavaScript("window.__isMuted=false", completionHandler: nil)
+        small.evaluateJavaScript("window.__isMuted=true", completionHandler: nil)
     }
     func addMapsSearchBar() {
         guard let maps = mapsWebView else { return }
