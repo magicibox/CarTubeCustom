@@ -71,6 +71,10 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 
+final class NoInputAccessoryWebView: WKWebView {
+    override var inputAccessoryView: UIView? { nil }
+}
+
 final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
@@ -90,6 +94,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let locationManager = CLLocationManager()
     private let mapBanner = UILabel()
     private var mapControls: UIStackView!
+    private var goButton: UIButton!
+    private var openingCoordinate: CLLocationCoordinate2D?
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -102,7 +108,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){v.muted=(window.__isMuted===true);if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play],.play-button,.btn-play');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.add(self, name: "kb")
         config.userContentController.addUserScript(script)
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = NoInputAccessoryWebView(frame: .zero, configuration: config)
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.navigationDelegate = self
         webView.isUserInteractionEnabled = true
@@ -112,7 +118,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
         setupMap(); locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        if !isCarPlay { locationManager.requestWhenInUseAuthorization(); locationManager.startUpdatingLocation() }
+        if !isCarPlay { locationManager.requestWhenInUseAuthorization() }; locationManager.startUpdatingLocation()
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)); if isCarPlay { DispatchQueue.main.async { [weak self] in self?.showHome() } }
         setupKeyboard(); setupLogsButton(); if ProcessInfo.processInfo.arguments.contains("-showMap") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.toggleMap() } }
@@ -182,18 +188,34 @@ self.present(SignInViewController(), animated: true)
         config.mediaTypesRequiringUserActionForPlayback = []
         config.defaultWebpagePreferences.preferredContentMode = .desktop
         config.userContentController.addUserScript(WKUserScript(source: "setInterval(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=(window.__isMuted===true);});},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: false))
-        mapView = WKWebView(frame: .zero, configuration: config)
+        config.userContentController.addUserScript(WKUserScript(source: """
+        setInterval(function(){
+          function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
+          var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.id!=='searchboxinput';});
+          if(inputs.length>=2){
+            var origin=inputs[0],row=origin;
+            for(var i=0;i<6&&row.parentElement;i++){row=row.parentElement;var r=row.getBoundingClientRect();if(r.height>=36&&r.height<=96&&r.width>=180)break;}
+            row.style.setProperty('display','none','important');
+          }
+          document.querySelectorAll('button,[role=button]').forEach(function(e){
+            var t=((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).trim();
+            if(/Reverse starting point|Swap starting point|Add destination|Add stop/i.test(t))e.style.setProperty('display','none','important');
+          });
+        },700);
+        """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        mapView = NoInputAccessoryWebView(frame: .zero, configuration: config)
         mapView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
         mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.isHidden = true
         mapView.navigationDelegate = self; mapView.uiDelegate = self
         mapView.isUserInteractionEnabled = true
         mapView.backgroundColor = .white; mapView.isOpaque = true; mapView.overrideUserInterfaceStyle = .light
         mapView.scrollView.contentInsetAdjustmentBehavior = .never
+        mapView.pageZoom = 0.65
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.30)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
         NSLayoutConstraint.activate([mapView.topAnchor.constraint(equalTo: view.topAnchor), mapView.bottomAnchor.constraint(equalTo: view.bottomAnchor), mapView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), mapWidth])
-        mapBanner.text = "فعّل الموقع من الآيفون"; mapBanner.textColor = .white; mapBanner.backgroundColor = UIColor.black.withAlphaComponent(0.7); mapBanner.textAlignment = .center; mapBanner.numberOfLines = 2; mapBanner.font = .boldSystemFont(ofSize: 17); mapBanner.isUserInteractionEnabled = false; mapBanner.isHidden = true; mapBanner.translatesAutoresizingMaskIntoConstraints = false
+        mapBanner.text = "Enable location on iPhone"; mapBanner.textColor = .white; mapBanner.backgroundColor = UIColor.black.withAlphaComponent(0.7); mapBanner.textAlignment = .center; mapBanner.numberOfLines = 2; mapBanner.font = .boldSystemFont(ofSize: 17); mapBanner.isUserInteractionEnabled = false; mapBanner.isHidden = true; mapBanner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapBanner)
         NSLayoutConstraint.activate([mapBanner.topAnchor.constraint(equalTo: mapView.topAnchor), mapBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), mapBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), mapBanner.heightAnchor.constraint(equalToConstant: 48)])
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
@@ -203,20 +225,73 @@ self.present(SignInViewController(), animated: true)
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
+        goButton = UIButton(type: .system)
+        goButton.setTitle("Go", for: .normal)
+        goButton.setTitleColor(.white, for: .normal)
+        goButton.titleLabel?.font = .boldSystemFont(ofSize: 20)
+        goButton.backgroundColor = .systemGreen
+        goButton.layer.cornerRadius = 22
+        goButton.isHidden = true
+        goButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(goButton)
+        NSLayoutConstraint.activate([goButton.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -8), goButton.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8), goButton.widthAnchor.constraint(equalToConstant: 92), goButton.heightAnchor.constraint(equalToConstant: 44)])
+        goButton.addAction(UIAction { [weak self] _ in self?.startGoogleNavigation() }, for: .touchUpInside)
+    }
+    private func currentLocationOrigin() -> String {
+        if let c = locationManager.location?.coordinate ?? openingCoordinate { return "\(c.latitude),\(c.longitude)" }
+        return "Current Location"
+    }
+    private func enlargeMapForDirections() {
+        if !mapSwapped { swapMap() }
+    }
+    private func startGoogleNavigation(attempt: Int = 0) {
+        if attempt == 0 { enlargeMapForDirections() }
+        let originJSON = jsonArray([currentLocationOrigin()])
+        let js = """
+        (function(){
+          if(document.activeElement)document.activeElement.blur();
+          function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
+          function label(e){return ((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).trim();}
+          var els=Array.from(document.querySelectorAll('button,[role=button],a')).filter(shown);
+          var start=els.find(function(e){return /^(Start|Go)$/i.test(label(e));})||els.find(function(e){return /Start navigation/i.test(label(e));});
+          if(start){start.click();return 'start';}
+          var route=els.find(function(e){var t=label(e);return /\\d+\\s*(min|hr)/i.test(t)&&/(km|mi)/i.test(t);});
+          if(route){route.click();return 'route';}
+          var directions=els.find(function(e){return /^Directions$/i.test(label(e));});
+          if(directions){directions.click();return 'route';}
+          var scrollers=Array.from(document.querySelectorAll('*')).filter(function(e){return e.scrollHeight>e.clientHeight+80&&e.clientHeight>120;});
+          if(scrollers.length&&\(attempt)<2){scrollers.sort(function(a,b){return b.clientHeight-a.clientHeight;});scrollers[0].scrollTop+=700;return 'scrolled';}
+          var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.value.trim();});
+          if(inputs.length){var dest=inputs[inputs.length-1].value.trim();location.href='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(\(originJSON)[0])+'&destination='+encodeURIComponent(dest)+'&travelmode=driving&dir_action=navigate&hl=en';return 'directions-url';}
+          return 'none';
+        })()
+        """
+        mapView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self else { return }
+            let action = result as? String ?? "none"
+            if (action == "route" || action == "scrolled") && attempt < 3 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startGoogleNavigation(attempt: attempt + 1) }
+            }
+        }
     }
     private func toggleMap() {
         let show = mapView.isHidden
-        mapView.isHidden = !show; mapControls.isHidden = !show
+        mapView.isHidden = !show; mapControls.isHidden = !show; goButton.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show {
+            openingCoordinate = locationManager.location?.coordinate ?? openingCoordinate
             searchTarget = .googleMaps
             if !mapLoaded {
                 mapLoaded = true
-                mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps")!))
+                if let c = openingCoordinate {
+                    mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps/@\(c.latitude),\(c.longitude),15z?hl=en")!))
+                } else {
+                    mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps?hl=en")!))
+                }
             }
             locationManager.startUpdatingLocation()
-            view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
+            view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
             if !keyboardBar.isHidden { view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar) }
         } else {
             searchTarget = .youtube
@@ -239,7 +314,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func swapMap() {
         mapSwapped.toggle(); mapWidth.isActive = false
-        mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: mapSwapped ? 0.55 : 0.30); mapWidth.isActive = true; updateSplitAudio(); view.layoutIfNeeded()
+        mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: mapSwapped ? 0.55 : 0.30); mapWidth.isActive = true; mapView.pageZoom = mapSwapped ? 0.80 : 0.65; updateSplitAudio(); view.layoutIfNeeded()
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let scheme = navigationAction.request.url?.scheme, scheme != "http", scheme != "https", scheme != "about" { decisionHandler(.cancel); return }
@@ -353,11 +428,12 @@ self.present(SignInViewController(), animated: true)
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { return }
             keyboardBar.isHidden = true; searchLabel.isHidden = true
+            enlargeMapForDirections()
             let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-            let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-            let fallback = "https://www.google.com/maps/search/?api=1&query=\(encoded)"
-            let json = jsonArray([query, fallback])
-            mapView.evaluateJavaScript("var q=\(json)[0];var fallback=\(json)[1];var i=document.querySelector('#searchboxinput');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,q);i.dispatchEvent(new Event('input',{bubbles:true}));var b=document.querySelector('#searchbox-searchbutton');if(b){b.click();}else{location.href=fallback;}}else{location.href=fallback;}", completionHandler: nil)
+            let encodedDestination = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+            let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
+            let directions = "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&dir_action=navigate&hl=en"
+            if let url = URL(string: directions) { mapView.load(URLRequest(url: url)) }
             return
         }
         let q = searchText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
