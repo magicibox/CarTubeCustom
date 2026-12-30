@@ -529,6 +529,66 @@ self.present(SignInViewController(), animated: true)
     private var closeBtn: UIButton?; private var backBtn: UIButton?
     private func addCloseBack() { closeBtn?.isHidden = true; backBtn?.isHidden = true }
     private var homeView: UIView?
+    
+    var splitStack: UIStackView?
+    var mapsWebView: WKWebView?
+    func showSplitMaps() {
+        let cfg = WKWebViewConfiguration()
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.userContentController.addUserScript(WKUserScript(source: "setInterval(function(){document.querySelectorAll('video,audio').forEach(m=>m.muted=true)},1000)", injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        let maps = WKWebView(frame: .zero, configuration: cfg)
+        maps.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        maps.load(URLRequest(url: URL(string: "https://www.google.com/maps")!))
+        mapsWebView = maps
+        webView.removeFromSuperview()
+        let stack = UIStackView(arrangedSubviews: [webView, maps])
+        stack.axis = .horizontal; stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack); splitStack = stack
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            webView.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.70),
+            maps.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.30)
+        ])
+        maps.evaluateJavaScript("window.__isMuted=true", completionHandler: nil)
+        webView.evaluateJavaScript("window.__isMuted=false", completionHandler: nil)
+        addMapsSearchBar()
+        let swap = UIButton(type: .system); swap.setTitle("⇄", for: .normal); swap.backgroundColor = UIColor(white: 0.3, alpha: 0.9); swap.layer.cornerRadius = 22; swap.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(swap); NSLayoutConstraint.activate([swap.centerXAnchor.constraint(equalTo: maps.leadingAnchor), swap.centerYAnchor.constraint(equalTo: view.centerYAnchor), swap.widthAnchor.constraint(equalToConstant: 44), swap.heightAnchor.constraint(equalToConstant: 44)]); swap.addAction(UIAction { [weak self] _ in self?.swapSplitSizes() }, for: .touchUpInside)
+    }
+    
+    func swapSplitSizes() {
+        guard let stack = splitStack, let maps = mapsWebView else { return }
+        let first = stack.arrangedSubviews.first
+        stack.removeArrangedSubview(webView); stack.removeArrangedSubview(maps)
+        if first === webView { stack.addArrangedSubview(maps); stack.addArrangedSubview(webView) }
+        else { stack.addArrangedSubview(webView); stack.addArrangedSubview(maps) }
+        let big = stack.arrangedSubviews[0], small = stack.arrangedSubviews[1]
+        NSLayoutConstraint.activate([
+            big.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.70),
+            small.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.30)
+        ])
+        small.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(m => m.muted = true)", completionHandler: nil)
+    }
+    func addMapsSearchBar() {
+        guard let maps = mapsWebView else { return }
+        let field = UITextField()
+        field.placeholder = "ابحث في خرائط جوجل"; field.backgroundColor = .white; field.layer.cornerRadius = 22
+        field.translatesAutoresizingMaskIntoConstraints = false
+        maps.addSubview(field)
+        NSLayoutConstraint.activate([field.topAnchor.constraint(equalTo: view.topAnchor, constant: 8), field.leadingAnchor.constraint(equalTo: maps.leadingAnchor, constant: 8), field.trailingAnchor.constraint(equalTo: maps.trailingAnchor, constant: -8), field.heightAnchor.constraint(equalToConstant: 44)])
+        field.addAction(UIAction { _ in
+            let q = field.text ?? ""
+            let data = (try? JSONSerialization.data(withJSONObject: [q])) ?? Data()
+            let json = String(data: data, encoding: .utf8) ?? "[\"\"]"
+            maps.evaluateJavaScript("var i=document.querySelector('#searchboxinput');if(i){i.value=\(json)[0];i.dispatchEvent(new Event('input',{bubbles:true}));}", completionHandler: nil)
+        }, for: .editingChanged)
+        field.addAction(UIAction { _ in
+            maps.evaluateJavaScript("document.querySelector('#searchbox-searchbutton')?.click()", completionHandler: nil)
+            field.resignFirstResponder()
+        }, for: .editingDidEndOnExit)
+    }
     private func showHome() {
         homeView?.removeFromSuperview()
         let v = UIView(); v.backgroundColor = UIColor(white: 0.08, alpha: 1); v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v); homeView = v
