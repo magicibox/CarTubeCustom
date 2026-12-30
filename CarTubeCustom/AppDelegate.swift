@@ -5,7 +5,6 @@ import AVFoundation
 import AVKit
 import CoreLocation
 import SafariServices
-import MapKit
 import SwiftUI
 import MediaPlayer
 
@@ -72,66 +71,18 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 
-final class TileMapView: UIView {
-    var mapCenter = CLLocationCoordinate2D(latitude: 24.7136, longitude: 46.6753)
-    var route: [CLLocationCoordinate2D] = []
-    private var tiles: [String: UIImage] = [:]
-    private let zoom = 14
-    override init(frame: CGRect) { super.init(frame: frame); backgroundColor = UIColor(red: 0.93, green: 0.91, blue: 0.85, alpha: 1); contentMode = .redraw }
-    required init?(coder: NSCoder) { fatalError() }
-    func setCenter(_ c: CLLocationCoordinate2D) { mapCenter = c; loadTiles(); setNeedsDisplay() }
-    override func layoutSubviews() { super.layoutSubviews(); loadTiles() }
-    private func worldPoint(_ c: CLLocationCoordinate2D) -> CGPoint {
-        let n = pow(2.0, Double(zoom)) * 256.0
-        let x = (c.longitude + 180.0) / 360.0 * n
-        let lat = c.latitude * Double.pi / 180.0
-        let y = (1.0 - log(tan(lat) + 1.0 / cos(lat)) / Double.pi) / 2.0 * n
-        return CGPoint(x: x, y: y)
-    }
-    private func loadTiles() {
-        guard bounds.width > 0 else { return }
-        let cp = worldPoint(mapCenter)
-        let tx = Int(cp.x / 256), ty = Int(cp.y / 256)
-        for dx in -2...2 { for dy in -3...3 {
-            let x = tx + dx, y = ty + dy, key = "\(zoom)/\(x)/\(y)"
-            if tiles[key] != nil { continue }
-            tiles[key] = UIImage()
-            guard let url = URL(string: "https://tile.openstreetmap.org/\(key).png") else { continue }
-            var req = URLRequest(url: url); req.setValue("CarTubeCustom/1.0", forHTTPHeaderField: "User-Agent")
-            URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
-                guard let data = data, let img = UIImage(data: data) else { return }
-                DispatchQueue.main.async { self?.tiles[key] = img; self?.setNeedsDisplay() }
-            }.resume()
-        } }
-    }
-    override func draw(_ rect: CGRect) {
-        let cp = worldPoint(mapCenter)
-        let origin = CGPoint(x: bounds.midX - cp.x, y: bounds.midY - cp.y)
-        for (key, img) in tiles where img.size.width > 0 {
-            let parts = key.split(separator: "/").map { Int($0) ?? 0 }
-            img.draw(in: CGRect(x: origin.x + CGFloat(parts[1] * 256), y: origin.y + CGFloat(parts[2] * 256), width: 256, height: 256))
-        }
-        if route.count > 1 {
-            let path = UIBezierPath()
-            for (i, c) in route.enumerated() { let wp = worldPoint(c); let pt = CGPoint(x: origin.x + wp.x, y: origin.y + wp.y); if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) } }
-            UIColor.systemBlue.setStroke(); path.lineWidth = 5; path.stroke()
-        }
-        let dot = CGRect(x: bounds.midX - 9, y: bounds.midY - 9, width: 18, height: 18)
-        UIColor.systemBlue.setFill(); UIBezierPath(ovalIn: dot).fill()
-        UIColor.white.setStroke(); let ring = UIBezierPath(ovalIn: dot); ring.lineWidth = 3; ring.stroke()
-    }
-}
-
-struct Place: Decodable { let display_name: String; let lat: String; let lon: String }
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate, MKLocalSearchCompleterDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
     private var searchText = ""
+    private enum SearchTarget { case youtube, googleMaps }
+    private var searchTarget: SearchTarget = .youtube
     private let searchLabel = UILabel()
     private let isCarPlay: Bool
     private let toolbar = UIStackView()
-    private var mapView: TileMapView!
+    private var mapView: WKWebView!
+    private var mapLoaded = false
     private var mapWidth: NSLayoutConstraint!
     private var webLeadingFull: NSLayoutConstraint!
     private var webLeadingSplit: NSLayoutConstraint!
@@ -139,16 +90,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let locationManager = CLLocationManager()
     private let mapBanner = UILabel()
     private var mapControls: UIStackView!
-    private let completer = MKLocalSearchCompleter()
-    private var pendingQuery = ""
-    private var completerHandled = false
-    private var directResults: [(String, CLLocationCoordinate2D, Double)] = []
-    private var routeDuration = 0.0
-    private var routeDistance = 1.0
-    private var routePoints: [CLLocationCoordinate2D] = []
-    private var steps: [(CLLocationCoordinate2D, String, String)] = []
-    private var lastDest: (String, CLLocationCoordinate2D)?
-    private var routeTimer: Timer?
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -158,7 +99,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
-        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play],.play-button,.btn-play');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){v.muted=(window.__isMuted===true);if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play],.play-button,.btn-play');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.add(self, name: "kb")
         config.userContentController.addUserScript(script)
         webView = WKWebView(frame: .zero, configuration: config)
@@ -170,7 +111,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        setupMap(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        setupMap(); locationManager.desiredAccuracy = kCLLocationAccuracyBest
         if !isCarPlay { locationManager.requestWhenInUseAuthorization(); locationManager.startUpdatingLocation() }
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)); if isCarPlay { DispatchQueue.main.async { [weak self] in self?.showHome() } }
@@ -181,10 +122,14 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { DebugLogger.log("web provisional fail \(error)") }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
+        if webView === mapView {
+            if searchTarget == .googleMaps && !keyboardBar.isHidden { syncGoogleMapsSearch() }
+            return
+        }
         webView.evaluateJavaScript("document.querySelectorAll('a,button').forEach(function(e){if(e.textContent.includes('فتح تطبيق')||e.textContent.includes('Open app'))e.style.display='none';});", completionHandler: nil); if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let icons = ["Search":"magnifyingglass","Home":"house.fill","Split":"rectangle.split.2x1.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill","Web":"globe","Xtream":"tv.fill"]
+        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Web":"globe","Xtream":"tv.fill"]
         var cfg = UIButton.Configuration.filled(); cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
         if let icon = icons[title] { cfg.image = UIImage(systemName: icon) } else { cfg.title = title }
         let b = UIButton(configuration: cfg); b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
@@ -194,11 +139,11 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         toolbar.axis = .horizontal; toolbar.spacing = 4; toolbar.distribution = .fillEqually; toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolbar)
         toolbar.backgroundColor = UIColor.black.withAlphaComponent(0.55); toolbar.layer.cornerRadius = 24; toolbar.isLayoutMarginsRelativeArrangement = true; toolbar.layoutMargins = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        NSLayoutConstraint.activate([toolbar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10), toolbar.centerXAnchor.constraint(equalTo: view.centerXAnchor), toolbar.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.92), toolbar.heightAnchor.constraint(equalToConstant: 56)])
-        toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
+        NSLayoutConstraint.activate([toolbar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10), toolbar.centerXAnchor.constraint(equalTo: view.centerXAnchor), toolbar.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.72), toolbar.heightAnchor.constraint(equalToConstant: 56)])
+        toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.toggleSearchKeyboard() })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.player?.replaceCurrentItem(with: nil); self?.channelBackBtn?.isHidden = true; self?.refreshBtn?.isHidden = true; self?.playerVC?.view.isHidden = true; self?.showHome() })
         if isCarPlay { toolbar.addArrangedSubview(makeButton("Web") { [weak self] in self?.showWebsites() }); toolbar.addArrangedSubview(makeButton("Xtream") { [weak self] in self?.showXtream() }) }
-        if isCarPlay { let mapBtn = makeButton("Split") { [weak self] in self?.toggleSplit() }; mapBtn.backgroundColor = .darkGray; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
+        if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Prev") { [weak self] in guard let self = self else { return }; if self.channelActive { self.showXtream() } else { self.webView.evaluateJavaScript("history.back()", completionHandler: nil) } })
             toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var n=document.querySelector('.ytp-next-button');if(n)n.click();else{var links=[].slice.call(document.querySelectorAll('a[href*=watch]'));if(links.length)links[Math.floor(Math.random()*Math.min(5,links.length))].click();}", completionHandler: nil) })
@@ -210,7 +155,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
 self.present(SignInViewController(), animated: true)
             })
             toolbar.addArrangedSubview(makeButton("Logs") { [weak self] in self?.showLogs() })
-            toolbar.addArrangedSubview(makeButton("Key") { [weak self] in self?.showKeyPrompt() })
         }
         let handle = UIButton(type: .system); handle.setImage(UIImage(systemName: "ellipsis.circle.fill"), for: .normal); handle.tintColor = UIColor(white: 0.65, alpha: 1); handle.backgroundColor = UIColor.black.withAlphaComponent(0.45); handle.layer.cornerRadius = 22; handle.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(handle)
         NSLayoutConstraint.activate([handle.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12), handle.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), handle.widthAnchor.constraint(equalToConstant: 44), handle.heightAnchor.constraint(equalToConstant: 44)])
@@ -233,8 +177,18 @@ self.present(SignInViewController(), animated: true)
         }
     }
     private func setupMap() {
-        mapView = TileMapView(frame: .zero)
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.defaultWebpagePreferences.preferredContentMode = .desktop
+        config.userContentController.addUserScript(WKUserScript(source: "setInterval(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=(window.__isMuted===true);});},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        mapView = WKWebView(frame: .zero, configuration: config)
+        mapView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
         mapView.translatesAutoresizingMaskIntoConstraints = false; mapView.isHidden = true
+        mapView.navigationDelegate = self; mapView.uiDelegate = self
+        mapView.isUserInteractionEnabled = true
+        mapView.backgroundColor = .white; mapView.isOpaque = true; mapView.overrideUserInterfaceStyle = .light
+        mapView.scrollView.contentInsetAdjustmentBehavior = .never
         view.addSubview(mapView)
         mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.30)
         webLeadingSplit = webView.leadingAnchor.constraint(equalTo: mapView.trailingAnchor)
@@ -245,63 +199,47 @@ self.present(SignInViewController(), animated: true)
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
-        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.keyboardBar.isHidden = false; self?.searchLabel.isHidden = false; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
+        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
-        mapControls.addArrangedSubview(makeButton("Places") { [weak self] in self?.showPlaces() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
     }
-    private var splitOn = false
-    private func toggleSplit() { splitOn.toggle(); mapView.isHidden = true; mapControls.isHidden = true; if splitOn { showHome() } else { homeView?.removeFromSuperview(); homeView = nil } }
     private func toggleMap() {
         let show = mapView.isHidden
         mapView.isHidden = !show; mapControls.isHidden = !show
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
-        if show { locationManager.startUpdatingLocation(); if let c = locationManager.location?.coordinate { mapView.setCenter(c) }; view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner) }
+        if show {
+            searchTarget = .googleMaps
+            if !mapLoaded {
+                mapLoaded = true
+                mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps")!))
+            }
+            locationManager.startUpdatingLocation()
+            view.bringSubviewToFront(mapControls); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
+            if !keyboardBar.isHidden { view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar) }
+        } else {
+            searchTarget = .youtube
+            searchText = ""; searchLabel.text = ""
+            keyboardBar.isHidden = true; searchLabel.isHidden = true
+        }
+        updateSplitAudio()
         view.layoutIfNeeded()
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
+    }
+    private func updateSplitAudio() {
+        let mapsLarger = !mapView.isHidden && mapSwapped
+        webView.evaluateJavaScript("window.__isMuted=\(mapsLarger);document.querySelectorAll('video,audio').forEach(function(m){m.muted=\(mapsLarger);});", completionHandler: nil)
+        mapView.evaluateJavaScript("window.__isMuted=\(!mapsLarger);document.querySelectorAll('video,audio').forEach(function(m){m.muted=\(!mapsLarger);});", completionHandler: nil)
+        playerVC?.player?.isMuted = mapsLarger
     }
     private func fillVideo() {
         let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:9999!important;max-width:100vw!important;max-height:100vh!important}';document.body.style.background='#000';"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
-    private func showPlaces() {
-        var places = UserDefaults.standard.stringArray(forKey: "mapPlaces") ?? []
-        let alert = UIAlertController(title: "أماكني المفضلة", message: places.isEmpty ? "لا أماكن محفوظة" : nil, preferredStyle: .alert)
-        for entry in places {
-            let parts = entry.components(separatedBy: "|")
-            alert.addAction(UIAlertAction(title: parts.first ?? entry, style: .default) { [weak self] _ in
-                if parts.count == 3, let lat = Double(parts[1]), let lon = Double(parts[2]) {
-                    self?.lastDest = (parts[0], CLLocationCoordinate2D(latitude: lat, longitude: lon))
-                    self?.fetchRoute(to: CLLocationCoordinate2D(latitude: lat, longitude: lon))
-                }
-            })
-        }
-        if let last = lastDest {
-            alert.addAction(UIAlertAction(title: "➕ حفظ: \(last.0)", style: .default) { _ in
-                let entry = "\(last.0)|\(last.1.latitude)|\(last.1.longitude)"
-                if !places.contains(entry) { places.append(entry); UserDefaults.standard.set(places, forKey: "mapPlaces") }
-            })
-        }
-        if !places.isEmpty {
-            alert.addAction(UIAlertAction(title: "🗑 حذف مكان", style: .destructive) { [weak self] _ in
-                let del = UIAlertController(title: "حذف", message: nil, preferredStyle: .alert)
-                for entry in places {
-                    del.addAction(UIAlertAction(title: entry.components(separatedBy: "|").first ?? entry, style: .destructive) { _ in
-                        places.removeAll { $0 == entry }; UserDefaults.standard.set(places, forKey: "mapPlaces")
-                    })
-                }
-                del.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
-                self?.present(del, animated: true)
-            })
-        }
-        alert.addAction(UIAlertAction(title: "إلغاء", style: .cancel))
-        present(alert, animated: true)
-    }
     private func swapMap() {
         mapSwapped.toggle(); mapWidth.isActive = false
-        mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: mapSwapped ? 0.55 : 0.30); mapWidth.isActive = true; view.layoutIfNeeded()
+        mapWidth = mapView.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: mapSwapped ? 0.55 : 0.30); mapWidth.isActive = true; updateSplitAudio(); view.layoutIfNeeded()
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let scheme = navigationAction.request.url?.scheme, scheme != "http", scheme != "https", scheme != "about" { decisionHandler(.cancel); return }
@@ -362,103 +300,70 @@ self.present(SignInViewController(), animated: true)
         let space = actionButton("Space") { [weak self] in self?.typeText(" ") }
         space.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
         bottom.addArrangedSubview(space)
-        bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.searchText = String((self?.searchText ?? "").dropLast()); self?.searchLabel.text = self?.searchText })
+        bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.deleteSearchCharacter() })
         bottom.addArrangedSubview(actionButton("Search") { [weak self] in self?.doSearch() })
         keyboardBar.addArrangedSubview(bottom)
     }
     private func keyButton(_ title: String) -> UIButton { actionButton(title) { [weak self] in self?.typeText(title) } }
     private func actionButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        var cfg = UIButton.Configuration.filled(); cfg.title = title; cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium; cfg.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
-        let b = UIButton(configuration: cfg); b.titleLabel?.font = .systemFont(ofSize: 20)
+        var cfg = UIButton.Configuration.filled(); cfg.title = title; cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
+        let b = UIButton(configuration: cfg)
         b.heightAnchor.constraint(equalToConstant: 36).isActive = true
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return b
     }
+    private func toggleSearchKeyboard() {
+        if !keyboardBar.isHidden {
+            keyboardBar.isHidden = true; searchLabel.isHidden = true; return
+        }
+        searchTarget = mapView.isHidden ? .youtube : .googleMaps
+        searchText = ""; searchLabel.text = ""
+        keyboardBar.isHidden = false; searchLabel.isHidden = false
+        view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar)
+        if searchTarget == .googleMaps { syncGoogleMapsSearch() }
+    }
+    private func openGoogleMapsSearchKeyboard() {
+        searchTarget = .googleMaps
+        searchText = ""; searchLabel.text = ""
+        keyboardBar.isHidden = false; searchLabel.isHidden = false
+        view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar)
+        syncGoogleMapsSearch()
+    }
     private func typeText(_ text: String) {
         searchText += text
         searchLabel.text = searchText
+        if searchTarget == .googleMaps { syncGoogleMapsSearch() }
+    }
+    private func deleteSearchCharacter() {
+        searchText = String(searchText.dropLast())
+        searchLabel.text = searchText
+        if searchTarget == .googleMaps { syncGoogleMapsSearch() }
+    }
+    private func jsonArray(_ values: [String]) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: values)) ?? Data()
+        return String(data: data, encoding: .utf8) ?? "[\"\"]"
+    }
+    private func syncGoogleMapsSearch() {
+        guard mapLoaded, !mapView.isHidden else { return }
+        let json = jsonArray([searchText])
+        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,\(json)[0]);i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));}", completionHandler: nil)
     }
     private func doSearch() {
-        if !mapView.isHidden { routeTo(searchText); keyboardBar.isHidden = true; searchLabel.isHidden = true; return }
+        if searchTarget == .googleMaps {
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return }
+            keyboardBar.isHidden = true; searchLabel.isHidden = true
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+            let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+            let fallback = "https://www.google.com/maps/search/?api=1&query=\(encoded)"
+            let json = jsonArray([query, fallback])
+            mapView.evaluateJavaScript("var q=\(json)[0];var fallback=\(json)[1];var i=document.querySelector('#searchboxinput');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,q);i.dispatchEvent(new Event('input',{bubbles:true}));var b=document.querySelector('#searchbox-searchbutton');if(b){b.click();}else{location.href=fallback;}}else{location.href=fallback;}", completionHandler: nil)
+            return
+        }
         let q = searchText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=\(q)")!))
         keyboardBar.isHidden = true
         searchLabel.isHidden = true
-    }
-    private func routeTo(_ query: String) {
-        pendingQuery = query; completerHandled = false
-        completer.delegate = self
-        completer.resultTypes = [.pointOfInterest, .address]
-        if let c = locationManager.location?.coordinate {
-            completer.region = MKCoordinateRegion(center: c, latitudinalMeters: 20000, longitudinalMeters: 20000)
-        }
-        directResults = []
-        let categories: [String: MKPointOfInterestCategory] = ["مطعم": .restaurant, "محطة": .gasStation, "صيدلية": .pharmacy, "مقهى": .cafe, "كافيه": .cafe, "مستشفى": .hospital, "فندق": .hotel, "بنك": .bank, "مدرسة": .school]
-        if let cat = categories[query.trimmingCharacters(in: .whitespaces)], let c = locationManager.location?.coordinate {
-            let poiReq = MKLocalPointsOfInterestRequest(center: c, radius: 5000)
-            poiReq.pointOfInterestFilter = MKPointOfInterestFilter(including: [cat])
-            MKLocalSearch(request: poiReq).start { [weak self] resp, _ in
-                guard let self = self else { return }
-                self.directResults = (resp?.mapItems ?? []).map { item in
-                    let km = (self.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
-                    return ("\(item.name ?? query) — \(item.placemark.thoroughfare ?? "")", item.placemark.coordinate, km)
-                }
-            }
-        }
-        let req = MKLocalSearch.Request(); req.naturalLanguageQuery = query; req.resultTypes = [.pointOfInterest, .address]
-        if let c = locationManager.location?.coordinate { req.region = MKCoordinateRegion(center: c, latitudinalMeters: 30000, longitudinalMeters: 30000) }
-        MKLocalSearch(request: req).start { [weak self] resp, _ in
-            guard let self = self else { return }
-            self.directResults = (resp?.mapItems ?? []).map { item in
-                let km = (self.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
-                return ("\(item.name ?? query) — \(item.placemark.thoroughfare ?? item.placemark.locality ?? "")", item.placemark.coordinate, km)
-            }
-        }
-        completer.queryFragment = query
-    }
-    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        if completerHandled { return }
-        completerHandled = true
-        let results = Array(completer.results.prefix(12))
-        if results.isEmpty { mapBanner.text = "No nearby results"; mapBanner.isHidden = false; return }
-        var resolved: [(String, CLLocationCoordinate2D, Double)] = []
-        let group = DispatchGroup()
-        for r in results {
-            group.enter()
-            MKLocalSearch(request: MKLocalSearch.Request(completion: r)).start { [weak self] resp, _ in
-                if let item = resp?.mapItems.first {
-                    let km = (self?.locationManager.location?.distance(from: CLLocation(latitude: item.placemark.coordinate.latitude, longitude: item.placemark.coordinate.longitude)) ?? 0) / 1000
-                    resolved.append(("\(r.title) — \(item.placemark.thoroughfare ?? r.subtitle)", item.placemark.coordinate, km))
-                }
-                group.leave()
-            }
-        }
-        group.notify(queue: .main) { [weak self] in
-            guard let self = self else { return }
-            var merged = resolved + self.directResults
-            merged.sort { $0.2 < $1.2 }
-            var deduped: [(String, CLLocationCoordinate2D, Double)] = []
-            for e in merged {
-                let loc = CLLocation(latitude: e.1.latitude, longitude: e.1.longitude)
-                if !deduped.contains(where: { CLLocation(latitude: $0.1.latitude, longitude: $0.1.longitude).distance(from: loc) < 300 }) { deduped.append(e) }
-            }
-            let sorted = Array(deduped.prefix(15))
-            let alert = UIAlertController(title: "Choose destination", message: nil, preferredStyle: .alert)
-            for entry in sorted {
-                alert.addAction(UIAlertAction(title: String(format: "%@ • %.1f km", entry.0, entry.2), style: .default) { _ in
-                    self.lastDest = (entry.0, entry.1); self.fetchRoute(to: entry.1)
-                    self.routeTimer?.invalidate()
-                    self.routeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-                        if let dest = self?.lastDest?.1, !(self?.mapView.isHidden ?? true) { self?.fetchRoute(to: dest) }
-                    }
-                })
-            }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() })
-            self.present(alert, animated: true)
-        }
-    }
-    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        mapBanner.text = "تعذر البحث"; mapBanner.isHidden = false
     }
     private func showWebsites() {
         let alert = UIAlertController(title: "Websites", message: nil, preferredStyle: .alert)
@@ -470,14 +375,13 @@ self.present(SignInViewController(), animated: true)
     private var xtreamHeader: UIButton?
     private var playerVC: AVPlayerViewController?
     private var xtreamRows: [(String, () -> Void)] = []
-    var selectedRow = -1
     private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
         xtreamRows = rows
         if xtreamTable == nil {
-            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.82); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
+            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)])
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42)])
             xtreamTable = t
             let r = UIButton(type: .system); r.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal); r.tintColor = .white; r.backgroundColor = UIColor(white: 0.25, alpha: 1); r.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(r); refreshBtn = r
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
@@ -487,7 +391,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func showXtream() {
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
-        if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.videoGravity = .resizeAspect; vc.view.backgroundColor = .black; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
+        if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.view.backgroundColor = .black; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
             NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
         playerVC?.view.isHidden = false; playerVC?.view.backgroundColor = .black
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
@@ -496,7 +400,7 @@ self.present(SignInViewController(), animated: true)
     private var lastXtreamURL: URL?; private var channelURLs: [URL] = []
     private func playXtream(_ url: URL) { lastXtreamURL = url; channelActive = true
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
-        if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.videoGravity = .resizeAspect; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
+        if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
             NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
         if playerVC?.player == nil { playerVC?.player = AVPlayer() }
         playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false
@@ -529,69 +433,8 @@ self.present(SignInViewController(), animated: true)
     private var closeBtn: UIButton?; private var backBtn: UIButton?
     private func addCloseBack() { closeBtn?.isHidden = true; backBtn?.isHidden = true }
     private var homeView: UIView?
-    
-    var splitStack: UIStackView?
-    var mapsWebView: WKWebView?
-    func showSplitMaps() {
-        let cfg = WKWebViewConfiguration()
-        cfg.mediaTypesRequiringUserActionForPlayback = []
-        cfg.userContentController.addUserScript(WKUserScript(source: "setInterval(function(){document.querySelectorAll('video,audio').forEach(m=>m.muted=true)},1000)", injectionTime: .atDocumentEnd, forMainFrameOnly: false))
-        let maps = WKWebView(frame: .zero, configuration: cfg)
-        maps.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-        maps.load(URLRequest(url: URL(string: "https://www.google.com/maps")!))
-        mapsWebView = maps
-        webView.removeFromSuperview()
-        let stack = UIStackView(arrangedSubviews: [webView, maps])
-        stack.axis = .horizontal; stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack); splitStack = stack
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webView.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.70),
-            maps.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.30)
-        ])
-        maps.evaluateJavaScript("window.__isMuted=true", completionHandler: nil)
-        webView.evaluateJavaScript("window.__isMuted=false", completionHandler: nil)
-        addMapsSearchBar()
-        let swap = UIButton(type: .system); swap.setTitle("⇄", for: .normal); swap.backgroundColor = UIColor(white: 0.3, alpha: 0.9); swap.layer.cornerRadius = 22; swap.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(swap); NSLayoutConstraint.activate([swap.centerXAnchor.constraint(equalTo: maps.leadingAnchor), swap.centerYAnchor.constraint(equalTo: view.centerYAnchor), swap.widthAnchor.constraint(equalToConstant: 44), swap.heightAnchor.constraint(equalToConstant: 44)]); swap.addAction(UIAction { [weak self] _ in self?.swapSplitSizes() }, for: .touchUpInside)
-    }
-    
-    func swapSplitSizes() {
-        guard let stack = splitStack, let maps = mapsWebView else { return }
-        let first = stack.arrangedSubviews.first
-        stack.removeArrangedSubview(webView); stack.removeArrangedSubview(maps)
-        if first === webView { stack.addArrangedSubview(maps); stack.addArrangedSubview(webView) }
-        else { stack.addArrangedSubview(webView); stack.addArrangedSubview(maps) }
-        let big = stack.arrangedSubviews[0] as! WKWebView
-        let small = stack.arrangedSubviews[1] as! WKWebView
-        NSLayoutConstraint.activate([
-            big.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.70),
-            small.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.30)
-        ])
-        big.evaluateJavaScript("window.__isMuted=false", completionHandler: nil)
-        small.evaluateJavaScript("window.__isMuted=true", completionHandler: nil)
-    }
-    func addMapsSearchBar() {
-        guard let maps = mapsWebView else { return }
-        let field = UITextField()
-        field.placeholder = "ابحث في خرائط جوجل"; field.backgroundColor = .white; field.layer.cornerRadius = 22
-        field.translatesAutoresizingMaskIntoConstraints = false
-        maps.addSubview(field)
-        NSLayoutConstraint.activate([field.topAnchor.constraint(equalTo: view.topAnchor, constant: 8), field.leadingAnchor.constraint(equalTo: maps.leadingAnchor, constant: 8), field.trailingAnchor.constraint(equalTo: maps.trailingAnchor, constant: -8), field.heightAnchor.constraint(equalToConstant: 44)])
-        field.addAction(UIAction { _ in
-            let q = field.text ?? ""
-            let data = (try? JSONSerialization.data(withJSONObject: [q])) ?? Data()
-            let json = String(data: data, encoding: .utf8) ?? "[\"\"]"
-            maps.evaluateJavaScript("var i=document.querySelector('#searchboxinput');if(i){i.value=\(json)[0];i.dispatchEvent(new Event('input',{bubbles:true}));}", completionHandler: nil)
-        }, for: .editingChanged)
-        field.addAction(UIAction { _ in
-            maps.evaluateJavaScript("document.querySelector('#searchbox-searchbutton')?.click()", completionHandler: nil)
-            field.resignFirstResponder()
-        }, for: .editingDidEndOnExit)
-    }
     private func showHome() {
+        searchTarget = .youtube; keyboardBar.isHidden = true; searchLabel.isHidden = true
         homeView?.removeFromSuperview()
         let v = UIView(); v.backgroundColor = UIColor(white: 0.08, alpha: 1); v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v); homeView = v
         let title = UILabel(); title.text = "Magicibox"; title.textColor = .white; title.font = .boldSystemFont(ofSize: 34); title.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(title)
@@ -602,9 +445,8 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; self?.addCloseBack(); action() }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
-        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
+        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
         tile("TV", "tv.fill") { [weak self] in self?.webView.isHidden = true; self?.showXtream() }
-        tile("Maps", "map.fill") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"; self?.webView.load(URLRequest(url: URL(string: "https://maps.google.com")!)) }
         tile("Web", "globe") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.view.backgroundColor = .black; self?.webView.isHidden = true; self?.showWebsites() }
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor), title.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 30), title.centerXAnchor.constraint(equalTo: v.centerXAnchor), stack.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 40), stack.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 60), stack.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -60)])
     }
@@ -629,137 +471,6 @@ self.present(SignInViewController(), animated: true)
             if let u = URL(string: ch.urlString) { self?.playXtream(u) } })) }
         showXtreamRows(name, rows)
     }
-    private func showKeyPrompt() {
-        let alert = UIAlertController(title: "TomTom Key", message: "Paste your TomTom API key once", preferredStyle: .alert)
-        alert.addTextField { $0.text = UserDefaults.standard.string(forKey: "tomtomKey"); $0.placeholder = "API key" }
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { _ in
-            UserDefaults.standard.set(alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey")
-        })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() })
-        present(alert, animated: true)
-    }
-    private func fetchRoute(to dest: CLLocationCoordinate2D) {
-        if let key = UserDefaults.standard.string(forKey: "tomtomKey"), !key.isEmpty {
-            fetchRouteTomTom(to: dest, key: key); return
-        }
-        guard let start = locationManager.location?.coordinate else { DispatchQueue.main.async { self.mapBanner.text = "Waiting for GPS"; self.mapBanner.isHidden = false }; return }
-        let req = MKDirections.Request()
-        req.source = MKMapItem(placemark: MKPlacemark(coordinate: start))
-        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: dest))
-        req.transportType = .automobile
-        MKDirections(request: req).calculate { [weak self] resp, _ in
-            guard let self = self else { return }
-            if let route = resp?.routes.first, !route.steps.isEmpty {
-                let pts = route.polyline.coordinates
-                DispatchQueue.main.async {
-                    self.routeDuration = route.expectedTravelTime; self.routeDistance = max(route.distance, 1)
-                    self.steps = route.steps.map { ($0.polyline.coordinates.first ?? dest, $0.instructions.lowercased().contains("left") ? "left" : ($0.instructions.lowercased().contains("right") ? "right" : "straight"), $0.instructions) }
-                    self.routePoints = pts; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
-                    self.mapBanner.text = String(format: "%.1f km • %d min", route.distance / 1000, max(1, Int(ceil(route.expectedTravelTime / 60)))); self.mapBanner.isHidden = false
-                    self.view.bringSubviewToFront(self.mapBanner)
-                }
-            } else {
-                self.fetchRouteOSRM(to: dest)
-            }
-        }
-    }
-    private func fetchRouteTomTom(to dest: CLLocationCoordinate2D, key: String) {
-        guard let start = locationManager.location?.coordinate else { return }
-        let urlString = "https://api.tomtom.com/routing/1/calculateRoute/\(start.latitude),\(start.longitude):\(dest.latitude),\(dest.longitude)/json?key=\(key)&traffic=true&travelMode=car&routeType=fastest&instructionsType=text&language=en-US"
-        guard let url = URL(string: urlString) else { fetchRouteOSRM(to: dest); return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let routes = obj["routes"] as? [[String: Any]], let route = routes.first,
-                  let summary = route["summary"] as? [String: Any],
-                  let legs = route["legs"] as? [[String: Any]], let leg = legs.first,
-                  let points = leg["points"] as? [[String: Any]] else { self?.fetchRouteOSRM(to: dest); return }
-            let pts = points.compactMap { pt -> CLLocationCoordinate2D? in
-                guard let lat = pt["latitude"] as? Double, let lon = pt["longitude"] as? Double else { return nil }
-                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
-            }
-            var parsed: [(CLLocationCoordinate2D, String, String)] = []
-            if let guidance = route["guidance"] as? [String: Any], let instructions = guidance["instructions"] as? [[String: Any]] {
-                for ins in instructions {
-                    if let pt = ins["point"] as? [String: Any], let lat = pt["latitude"] as? Double, let lon = pt["longitude"] as? Double {
-                        let msg = ins["message"] as? String ?? ""
-                        let maneuver = (ins["maneuver"] as? String ?? "").lowercased()
-                        parsed.append((CLLocationCoordinate2D(latitude: lat, longitude: lon), maneuver.contains("left") ? "left" : (maneuver.contains("right") ? "right" : "straight"), msg))
-                    }
-                }
-            }
-            let dist = summary["lengthInMeters"] as? Double ?? 0
-            let duration = summary["travelTimeInSeconds"] as? Double ?? 0
-            DispatchQueue.main.async {
-                self.routeDuration = duration; self.routeDistance = max(dist, 1); self.steps = parsed; self.routePoints = pts
-                self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
-                self.mapBanner.text = String(format: "TomTom %.1f km • %d min", dist / 1000, max(1, Int(ceil(duration / 60))))
-                self.mapBanner.isHidden = false; self.view.bringSubviewToFront(self.mapBanner)
-            }
-        }.resume()
-    }
-    private func fetchRouteOSRM(to dest: CLLocationCoordinate2D) {
-        guard let start = locationManager.location?.coordinate else { return }
-        guard let url = URL(string: "https://router.project-osrm.org/route/v1/driving/\(start.longitude),\(start.latitude);\(dest.longitude),\(dest.latitude)?overview=full&geometries=geojson&steps=true") else { return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            guard let self, let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let routes = obj["routes"] as? [[String: Any]], let route = routes.first,
-                  let geom = route["geometry"] as? [String: Any], let coords = geom["coordinates"] as? [[Double]] else { return }
-            let pts = coords.map { CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) }
-            let dist = (route["distance"] as? Double ?? 0) / 1000; let mins = max(1, Int(ceil((route["duration"] as? Double ?? 0) / 60)))
-            var parsed: [(CLLocationCoordinate2D, String, String)] = []
-            if let legs = route["legs"] as? [[String: Any]], let rawSteps = legs.first?["steps"] as? [[String: Any]] {
-                for st in rawSteps {
-                    if let man = st["maneuver"] as? [String: Any], let loc = man["location"] as? [Double], loc.count == 2 {
-                        parsed.append((CLLocationCoordinate2D(latitude: loc[1], longitude: loc[0]), man["modifier"] as? String ?? "straight", st["name"] as? String ?? ""))
-                    }
-                }
-            }
-            DispatchQueue.main.async {
-                
-                self.routeDuration = route["duration"] as? Double ?? 0; self.routeDistance = max(route["distance"] as? Double ?? 1, 1); self.steps = parsed; self.routePoints = pts; self.mapView.route = pts; self.mapView.setNeedsDisplay(); self.updateGuidance()
-                self.mapBanner.text = String(format: "%.1f km • %d min", dist, mins); self.mapBanner.isHidden = false
-                self.view.bringSubviewToFront(self.mapBanner)
-            }
-        }.resume()
-    }
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        if let c = locations.last?.coordinate, !mapView.isHidden { mapView.setCenter(c); updateGuidance() }
-    }
-    private func updateGuidance() {
-        guard let here = locationManager.location, !steps.isEmpty else { return }
-        var nearestIdx = 0; var bestD = Double.greatestFiniteMagnitude
-        for (i, pt) in routePoints.enumerated() { let dd = here.distance(from: CLLocation(latitude: pt.latitude, longitude: pt.longitude)); if dd < bestD { bestD = dd; nearestIdx = i } }
-        for step in steps.dropFirst() {
-            var stepIdx = 0; var sb = Double.greatestFiniteMagnitude
-            for (i, pt) in routePoints.enumerated() { let dd = CLLocation(latitude: step.0.latitude, longitude: step.0.longitude).distance(from: CLLocation(latitude: pt.latitude, longitude: pt.longitude)); if dd < sb { sb = dd; stepIdx = i } }
-            var along = 0.0
-            if stepIdx > nearestIdx { for i in nearestIdx..<stepIdx { along += CLLocation(latitude: routePoints[i].latitude, longitude: routePoints[i].longitude).distance(from: CLLocation(latitude: routePoints[i+1].latitude, longitude: routePoints[i+1].longitude)) } }
-            let d = along
-            if stepIdx > nearestIdx && d > 25 {
-                let arrow = step.1.contains("left") ? "⬅️ Turn left" : (step.1.contains("right") ? "➡️ Turn right" : "⬆️ Continue straight")
-                let distText = d >= 1000 ? String(format: "%.1f km", d / 1000) : "\(Int(d)) m"
-                var remainKm = 0.0
-                if routePoints.count > 1 {
-                    var nearest = 0; var best = Double.greatestFiniteMagnitude
-                    for (i, pt) in routePoints.enumerated() {
-                        let d = here.distance(from: CLLocation(latitude: pt.latitude, longitude: pt.longitude))
-                        if d < best { best = d; nearest = i }
-                    }
-                    var sum = best
-                    for i in nearest..<(routePoints.count - 1) {
-                        sum += CLLocation(latitude: routePoints[i].latitude, longitude: routePoints[i].longitude).distance(from: CLLocation(latitude: routePoints[i+1].latitude, longitude: routePoints[i+1].longitude))
-                    }
-                    remainKm = sum / 1000
-                }
-                let remainMin = Int(routeDuration * min(1, (remainKm * 1000) / routeDistance) / 60)
-                mapBanner.text = "\(arrow) in \(distText) • \(String(format: "%.1f", remainKm)) km • \(remainMin) min left\n\(step.2)"
-                mapBanner.isHidden = false
-                view.bringSubviewToFront(mapBanner)
-                return
-            }
-        }
-        mapBanner.text = "🏁 You have arrived"; mapBanner.isHidden = false
-    }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
 
@@ -779,13 +490,6 @@ final class SignInViewController: UIViewController {
 
 // rebuild check
 
-extension MKPolyline {
-    var coordinates: [CLLocationCoordinate2D] {
-        var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: pointCount)
-        getCoordinates(&coords, range: NSRange(location: 0, length: pointCount))
-        return coords
-    }
-}
 
 // Magicibox phone interface
 
@@ -831,8 +535,6 @@ struct SettingsView: View {
     @State private var savedSite = false
     @State private var newName = ""
     @State private var newURL = ""
-    @State private var savedKey = false
-    @State private var tomtomKey = UserDefaults.standard.string(forKey: "tomtomKey") ?? ""
 
     var body: some View {
         NavigationView {
@@ -877,11 +579,6 @@ struct SettingsView: View {
                         newName = ""
                         newURL = ""
                     }
-                }
-                Section("TomTom Maps Key") {
-                    SecureField("Paste TomTom API key", text: $tomtomKey)
-                        .autocapitalization(.none).disableAutocorrection(true)
-                    Button(savedKey ? "Saved ✓" : "Save Key") { UserDefaults.standard.set(tomtomKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tomtomKey"); savedKey = true }
                 }
                 Section {
                     Text("Websites appear as buttons on the car screen. Swipe a website left to delete it.")
@@ -1279,10 +976,10 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
 extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = indexPath.row == selectedRow ? UIColor.systemBlue.withAlphaComponent(0.55) : .clear; c.selectionStyle = .none; return c
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 15); c.textLabel?.numberOfLines = 1; c.backgroundColor = .clear; c.selectionStyle = .none; return c
     }
-    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 28 }
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { selectedRow = indexPath.row; tableView.reloadData(); xtreamRows[indexPath.row].1() }
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 36 }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { xtreamRows[indexPath.row].1() }
 }
 
 // rebuild 104
