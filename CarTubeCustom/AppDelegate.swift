@@ -184,7 +184,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webView.evaluateJavaScript("document.querySelectorAll('a,button').forEach(function(e){if(e.textContent.includes('فتح تطبيق')||e.textContent.includes('Open app'))e.style.display='none';});", completionHandler: nil); if !mapView.isHidden { fillVideo() }
     }
     private func makeButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        let icons = ["Search":"magnifyingglass","Home":"house.fill","Map":"map.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill","Web":"globe","Xtream":"tv.fill"]
+        let icons = ["Search":"magnifyingglass","Home":"house.fill","Split":"rectangle.split.2x1.fill","Full":"arrow.up.left.and.arrow.down.right","Back":"chevron.backward","Reload":"arrow.clockwise","Prev":"backward.fill","Next":"forward.fill","AddFav":"star","Favs":"star.fill","DelFav":"trash","Dest":"mappin.and.ellipse","Swap":"arrow.left.arrow.right","Places":"bookmark.fill","Close":"xmark","FillSide":"rectangle.expand.vertical","SignIn":"person.crop.circle","Logs":"doc.text","Key":"key.fill","Web":"globe","Xtream":"tv.fill"]
         var cfg = UIButton.Configuration.filled(); cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
         if let icon = icons[title] { cfg.image = UIImage(systemName: icon) } else { cfg.title = title }
         let b = UIButton(configuration: cfg); b.titleLabel?.adjustsFontSizeToFitWidth = true; b.titleLabel?.minimumScaleFactor = 0.6
@@ -198,7 +198,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         toolbar.addArrangedSubview(makeButton("Search") { [weak self] in self?.keyboardBar.isHidden.toggle(); self?.searchLabel.isHidden = self?.keyboardBar.isHidden ?? true; if let kb = self?.keyboardBar { self?.view.bringSubviewToFront(kb) } })
         toolbar.addArrangedSubview(makeButton("Home") { [weak self] in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.player?.replaceCurrentItem(with: nil); self?.channelBackBtn?.isHidden = true; self?.refreshBtn?.isHidden = true; self?.playerVC?.view.isHidden = true; self?.showHome() })
         if isCarPlay { toolbar.addArrangedSubview(makeButton("Web") { [weak self] in self?.showWebsites() }); toolbar.addArrangedSubview(makeButton("Xtream") { [weak self] in self?.showXtream() }) }
-        if isCarPlay { let mapBtn = makeButton("Map") { [weak self] in self?.toggleMap() }; mapBtn.backgroundColor = .systemGreen; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
+        if isCarPlay { let mapBtn = makeButton("Split") { [weak self] in self?.toggleSplit() }; mapBtn.backgroundColor = .darkGray; toolbar.addArrangedSubview(mapBtn); toolbar.addArrangedSubview(makeButton("Full") { [weak self] in if self?.mapView.isHidden == false { self?.fillVideo(); return }; self?.webView.evaluateJavaScript("var v=document.querySelector('video');if(v){v.play();if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else if(v.requestFullscreen)v.requestFullscreen();}", completionHandler: nil) }) }
         if isCarPlay {
             toolbar.addArrangedSubview(makeButton("Prev") { [weak self] in guard let self = self else { return }; if self.channelActive { self.showXtream() } else { self.webView.evaluateJavaScript("history.back()", completionHandler: nil) } })
             toolbar.addArrangedSubview(makeButton("Next") { [weak self] in self?.webView.evaluateJavaScript("var n=document.querySelector('.ytp-next-button');if(n)n.click();else{var links=[].slice.call(document.querySelectorAll('a[href*=watch]'));if(links.length)links[Math.floor(Math.random()*Math.min(5,links.length))].click();}", completionHandler: nil) })
@@ -251,6 +251,8 @@ self.present(SignInViewController(), animated: true)
         mapControls.addArrangedSubview(makeButton("Places") { [weak self] in self?.showPlaces() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
     }
+    private var splitOn = false
+    private func toggleSplit() { splitOn.toggle(); webLeadingFull.isActive = !splitOn; webLeadingSplit.isActive = splitOn; if splitOn { mapView.isHidden = true; mapControls.isHidden = true } }
     private func toggleMap() {
         let show = mapView.isHidden
         mapView.isHidden = !show; mapControls.isHidden = !show
@@ -474,7 +476,7 @@ self.present(SignInViewController(), animated: true)
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42)])
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.58), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.58)])
             xtreamTable = t
             let r = UIButton(type: .system); r.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal); r.tintColor = .white; r.backgroundColor = UIColor(white: 0.25, alpha: 1); r.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(r); refreshBtn = r
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
@@ -1213,9 +1215,9 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
 extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 15); c.textLabel?.numberOfLines = 1; c.backgroundColor = .clear; c.selectionStyle = .none; return c
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = .clear; c.selectionStyle = .none; return c
     }
-    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 36 }
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 30 }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { xtreamRows[indexPath.row].1() }
 }
 
