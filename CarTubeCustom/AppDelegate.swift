@@ -252,7 +252,7 @@ self.present(SignInViewController(), animated: true)
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
     }
     private var splitOn = false
-    private func toggleSplit() { splitOn.toggle(); mapView.isHidden = true; mapControls.isHidden = true; if splitOn { showXtream() } else { xtreamTable?.isHidden = true; xtreamHeader?.isHidden = true } }
+    private func toggleSplit() { splitOn.toggle(); mapView.isHidden = true; mapControls.isHidden = true; if splitOn { showHome() } else { homeView?.removeFromSuperview(); homeView = nil } }
     private func toggleMap() {
         let show = mapView.isHidden
         mapView.isHidden = !show; mapControls.isHidden = !show
@@ -470,10 +470,11 @@ self.present(SignInViewController(), animated: true)
     private var xtreamHeader: UIButton?
     private var playerVC: AVPlayerViewController?
     private var xtreamRows: [(String, () -> Void)] = []
+    var selectedRow = -1
     private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
         xtreamRows = rows
         if xtreamTable == nil {
-            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
+            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.82); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
             NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)])
@@ -1215,10 +1216,10 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
 extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = .clear; c.selectionStyle = .none; return c
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = indexPath.row == selectedRow ? UIColor.systemBlue.withAlphaComponent(0.55) : .clear; c.selectionStyle = .none; return c
     }
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 28 }
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { xtreamRows[indexPath.row].1() }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { selectedRow = indexPath.row; tableView.reloadData(); xtreamRows[indexPath.row].1() }
 }
 
 // rebuild 104
