@@ -102,7 +102,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var goButton: UIButton!
     private var routeMapView: MKMapView!
     private let routeLabel = UILabel()
-    private var activeRoute: MKRoute?
+    private var activeRouteCoords: [CLLocationCoordinate2D] = []
+    private var activeSteps: [(String, CLLocationCoordinate2D)] = []
+    private var activeRouteDistance: Double = 0
     private var activeDestinationItem: MKMapItem?
     private var activeDestinationName = ""
     private var lastRerouteAt = Date.distantPast
@@ -239,7 +241,7 @@ self.present(SignInViewController(), animated: true)
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
-        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRoute = nil; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.openGoogleMapsSearchKeyboard() })
+        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRouteCoords = []; self?.activeSteps = []; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
@@ -331,47 +333,72 @@ self.present(SignInViewController(), animated: true)
         }
     }
     private func calculateRoute(to destinationItem: MKMapItem, name: String, alternatives: [MKMapItem] = [], attempt: Int = 0) {
-        let request = MKDirections.Request()
-        if attempt == 0, let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate {
-            request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-        } else {
-            request.source = MKMapItem.forCurrentLocation()
+        guard let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate else {
+            showRouteError("No current location", fallback: name); return
         }
-        request.destination = attempt == 0 ? destinationItem : MKMapItem(placemark: MKPlacemark(coordinate: destinationItem.placemark.coordinate))
-        request.transportType = .automobile
-        request.requestsAlternateRoutes = true
-        request.departureDate = Date()
-        MKDirections(request: request).calculate { [weak self] response, error in
-            guard let self = self else { return }
-            guard let route = response?.routes.first else {
-                DebugLogger.log("directions fail attempt=\(attempt) to=[\(name)] error=\(String(describing: error))")
-                if attempt == 0 {
-                    self.calculateRoute(to: destinationItem, name: name, alternatives: alternatives, attempt: 1)
-                } else if let next = alternatives.first {
-                    self.calculateRoute(to: next, name: next.name ?? name, alternatives: Array(alternatives.dropFirst()))
-                } else {
-                    self.showRouteError("Route failed: \(error?.localizedDescription ?? "no route")", fallback: name)
+        let dest = destinationItem.placemark.coordinate
+        let urlString = "https://router.project-osrm.org/route/v1/driving/\(origin.longitude),\(origin.latitude);\(dest.longitude),\(dest.latitude)?overview=full&geometries=geojson&steps=true"
+        guard let url = URL(string: urlString) else { showRouteError("Bad route URL", fallback: name); return }
+        var request = URLRequest(url: url); request.timeoutInterval = 20
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, error in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let routes = json["routes"] as? [[String: Any]],
+                      let route = routes.first,
+                      let geometry = route["geometry"] as? [String: Any],
+                      let rawCoords = geometry["coordinates"] as? [[Double]], rawCoords.count > 1 else {
+                    DebugLogger.log("osrm fail to=[\(name)] error=\(String(describing: error))")
+                    if let next = alternatives.first {
+                        self.calculateRoute(to: next, name: next.name ?? name, alternatives: Array(alternatives.dropFirst()))
+                    } else {
+                        self.showRouteError("Route failed: \(error?.localizedDescription ?? "no route")", fallback: name)
+                    }
+                    return
                 }
-                return
-            }
-            self.activeRoute = route; self.activeDestinationItem = destinationItem; self.activeDestinationName = name
-            self.routeMapView.removeOverlays(self.routeMapView.overlays)
-            self.routeMapView.removeAnnotations(self.routeMapView.annotations.filter { !($0 is MKUserLocation) })
-            self.routeMapView.addOverlay(route.polyline)
-            let pin = MKPointAnnotation(); pin.coordinate = destinationItem.placemark.coordinate; pin.title = name
-            self.routeMapView.addAnnotation(pin)
-            let minutes = Int((route.expectedTravelTime / 60).rounded())
-            let km = route.distance / 1000
-            let firstStep = route.steps.first(where: { !$0.instructions.isEmpty })?.instructions ?? ""
-            self.routeLabel.text = "\(minutes) min - \(String(format: "%.1f", km)) km\n\(firstStep)"
-            if let origin = (self.freshLocation() ?? self.latestLocation ?? self.locationManager.location)?.coordinate {
+                let coords = rawCoords.compactMap { pair -> CLLocationCoordinate2D? in
+                    pair.count >= 2 ? CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0]) : nil
+                }
+                var steps: [(String, CLLocationCoordinate2D)] = []
+                if let legs = route["legs"] as? [[String: Any]], let leg = legs.first, let rawSteps = leg["steps"] as? [[String: Any]] {
+                    for step in rawSteps {
+                        let maneuver = step["maneuver"] as? [String: Any] ?? [:]
+                        let type = maneuver["type"] as? String ?? ""
+                        let modifier = maneuver["modifier"] as? String ?? ""
+                        let road = step["name"] as? String ?? ""
+                        let loc = maneuver["location"] as? [Double] ?? []
+                        let coord = loc.count >= 2 ? CLLocationCoordinate2D(latitude: loc[1], longitude: loc[0]) : dest
+                        let verb: String
+                        switch type {
+                        case "depart": verb = "Head"
+                        case "arrive": verb = "Arrive"
+                        case "turn", "end of road", "fork", "merge", "on ramp", "off ramp": verb = "Turn \(modifier)"
+                        case "roundabout", "rotary": verb = "Roundabout \(modifier)"
+                        case "continue", "new name": verb = "Continue"
+                        default: verb = type.isEmpty ? "Continue" : type
+                        }
+                        steps.append((road.isEmpty ? verb : "\(verb) - \(road)", coord))
+                    }
+                }
+                let distance = route["distance"] as? Double ?? 0
+                let duration = route["duration"] as? Double ?? 0
+                self.activeRouteCoords = coords; self.activeSteps = steps; self.activeRouteDistance = distance
+                self.activeDestinationItem = destinationItem; self.activeDestinationName = name
+                self.routeMapView.removeOverlays(self.routeMapView.overlays)
+                self.routeMapView.removeAnnotations(self.routeMapView.annotations.filter { !($0 is MKUserLocation) })
+                self.routeMapView.addOverlay(MKPolyline(coordinates: coords, count: coords.count))
+                let pin = MKPointAnnotation(); pin.coordinate = dest; pin.title = name
+                self.routeMapView.addAnnotation(pin)
+                let minutes = Int((duration / 60).rounded())
+                self.routeLabel.text = "\(minutes) min - \(String(format: "%.1f", distance / 1000)) km\n\(steps.first?.0 ?? "")"
                 let camera = MKMapCamera(lookingAtCenter: origin, fromDistance: 900, pitch: 45, heading: self.latestLocation?.course ?? 0)
                 self.routeMapView.setCamera(camera, animated: true)
+                self.routeMapView.setUserTrackingMode(.followWithHeading, animated: true)
+                self.locationManager.startUpdatingLocation()
+                DebugLogger.log("osrm route ok \(minutes)min \(distance / 1000)km points=\(coords.count) to \(name)")
             }
-            self.routeMapView.setUserTrackingMode(.followWithHeading, animated: true)
-            self.locationManager.startUpdatingLocation()
-            DebugLogger.log("native route ok \(minutes)min \(km)km to \(name)")
-        }
+        }.resume()
     }
     private func showRouteError(_ message: String, fallback: String) {
         routeMapView.isHidden = false; routeLabel.isHidden = false
@@ -379,23 +406,20 @@ self.present(SignInViewController(), animated: true)
         view.bringSubviewToFront(routeMapView); view.bringSubviewToFront(routeLabel)
         view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton)
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            guard let self = self, self.activeRoute == nil else { return }
+            guard let self = self, self.activeRouteCoords.isEmpty else { return }
             self.loadEmbedFallback(destination: fallback)
         }
     }
     private func updateNavigationLabel(location: CLLocation) {
-        guard let route = activeRoute, !routeMapView.isHidden else { return }
+        guard !activeRouteCoords.isEmpty, !routeMapView.isHidden else { return }
         let destination = activeDestinationItem?.placemark.coordinate
-        let remainingKm = destination.map { location.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) / 1000 } ?? route.distance / 1000
-        let nextStep = route.steps.first(where: { step in
-            !step.instructions.isEmpty && step.polyline.coordinate.latitude != 0 &&
-            location.distance(from: CLLocation(latitude: step.polyline.coordinate.latitude, longitude: step.polyline.coordinate.longitude)) > 40
-        })?.instructions ?? route.steps.last?.instructions ?? ""
+        let remainingKm = destination.map { location.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) / 1000 } ?? activeRouteDistance / 1000
+        let nextStep = activeSteps.first(where: { step in
+            location.distance(from: CLLocation(latitude: step.1.latitude, longitude: step.1.longitude)) > 40
+        })?.0 ?? activeSteps.last?.0 ?? ""
         routeLabel.text = "\(String(format: "%.1f", remainingKm)) km to \(activeDestinationName)\n\(nextStep)"
         var nearest = Double.greatestFiniteMagnitude
-        let points = route.polyline.points()
-        for i in 0..<route.polyline.pointCount {
-            let c = points[i].coordinate
+        for c in activeRouteCoords {
             nearest = min(nearest, location.distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)))
         }
         if nearest > 90, Date().timeIntervalSince(lastRerouteAt) > 30, let item = activeDestinationItem {
@@ -474,7 +498,7 @@ self.present(SignInViewController(), animated: true)
             view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
             if !keyboardBar.isHidden { view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar) }
         } else {
-            activeRoute = nil; routeMapView.setUserTrackingMode(.none, animated: false)
+            activeRouteCoords = []; activeSteps = []; routeMapView.setUserTrackingMode(.none, animated: false)
             routeMapView.isHidden = true; routeLabel.isHidden = true
             searchTarget = .youtube
             searchText = ""; searchLabel.text = ""
