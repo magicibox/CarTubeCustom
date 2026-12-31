@@ -112,6 +112,13 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var googleRouteDestination = ""
     private var webNativeKeyboard = false
     private var splitButton: UIButton?
+    private let turnBanner = UILabel()
+    private let tripCard = UIView()
+    private let arrivalValue = UILabel(); private let minutesValue = UILabel(); private let kmValue = UILabel()
+    private var tripScrapeTimer: Timer?
+    private var tripMinutes = 0.0; private var tripKm = 0.0; private var tripArrival = "--:--"
+    private var tripSteps: [String] = []; private var tripStepIndex = 0
+    private var tripStartKm = 0.0; private var tripStartLocation: CLLocation?
     private var openingCoordinate: CLLocationCoordinate2D?
     private var latestLocation: CLLocation?
     private var pendingDestination: String?
@@ -140,7 +147,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        setupMap(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest; locationManager.distanceFilter = kCLDistanceFilterNone
+        setupMap(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation; locationManager.requestWhenInUseAuthorization(); locationManager.distanceFilter = kCLDistanceFilterNone
         locationManager.startUpdatingLocation()
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)); if isCarPlay { DispatchQueue.main.async { [weak self] in self?.showHome() } }
@@ -273,6 +280,22 @@ self.present(SignInViewController(), animated: true)
         routeLabel.numberOfLines = 3; routeLabel.font = .boldSystemFont(ofSize: 17); routeLabel.isHidden = true; routeLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(routeLabel)
         NSLayoutConstraint.activate([routeLabel.topAnchor.constraint(equalTo: routeMapView.topAnchor), routeLabel.leadingAnchor.constraint(equalTo: routeMapView.leadingAnchor), routeLabel.trailingAnchor.constraint(equalTo: routeMapView.trailingAnchor), routeLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 56)])
+        turnBanner.textColor = .white; turnBanner.backgroundColor = UIColor.black.withAlphaComponent(0.85); turnBanner.textAlignment = .center
+        turnBanner.numberOfLines = 2; turnBanner.font = .boldSystemFont(ofSize: 20); turnBanner.isHidden = true; turnBanner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(turnBanner)
+        NSLayoutConstraint.activate([turnBanner.topAnchor.constraint(equalTo: mapView.topAnchor), turnBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), turnBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), turnBanner.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)])
+        tripCard.backgroundColor = .black; tripCard.layer.cornerRadius = 16; tripCard.isHidden = true; tripCard.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(tripCard)
+        NSLayoutConstraint.activate([tripCard.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8), tripCard.trailingAnchor.constraint(equalTo: mapView.trailingAnchor, constant: -8), tripCard.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -8), tripCard.heightAnchor.constraint(equalToConstant: 76)])
+        let tripStack = UIStackView(); tripStack.axis = .horizontal; tripStack.distribution = .fillEqually; tripStack.translatesAutoresizingMaskIntoConstraints = false
+        tripCard.addSubview(tripStack)
+        NSLayoutConstraint.activate([tripStack.topAnchor.constraint(equalTo: tripCard.topAnchor), tripStack.bottomAnchor.constraint(equalTo: tripCard.bottomAnchor), tripStack.leadingAnchor.constraint(equalTo: tripCard.leadingAnchor), tripStack.trailingAnchor.constraint(equalTo: tripCard.trailingAnchor)])
+        for (value, caption) in [(arrivalValue, "arrival"), (minutesValue, "min"), (kmValue, "km")] {
+            let column = UIStackView(); column.axis = .vertical; column.alignment = .center; column.distribution = .fillEqually
+            value.textColor = .white; value.font = .boldSystemFont(ofSize: 26); value.textAlignment = .center; value.text = "--"
+            let cap = UILabel(); cap.text = caption; cap.textColor = .white; cap.font = .systemFont(ofSize: 15); cap.textAlignment = .center
+            column.addArrangedSubview(value); column.addArrangedSubview(cap); tripStack.addArrangedSubview(column)
+        }
     }
     func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
         if let line = overlay as? MKPolyline {
@@ -296,6 +319,21 @@ self.present(SignInViewController(), animated: true)
         guard let loc = locations.last, loc.horizontalAccuracy >= 0 else { return }
         latestLocation = loc; openingCoordinate = loc.coordinate
         updateNavigationLabel(location: loc)
+        if !googleRouteDestination.isEmpty, tripStartKm > 0, let start = tripStartLocation {
+            let travelledKm = loc.distance(from: start) / 1000
+            let remaining = max(0, tripStartKm - travelledKm)
+            if remaining < tripKm { tripKm = remaining }
+            if tripStartKm > 0 { tripMinutes = max(0, tripMinutes * remaining / tripStartKm) }
+            let currentStep = tripSteps.indices.contains(tripStepIndex) ? tripSteps[tripStepIndex] : ""
+            var stepKm = 0.3
+            if let range = currentStep.range(of: #"([0-9]+(?:\.[0-9]+)?)\s*(km|m|كم|م)"#, options: .regularExpression) {
+                let token = String(currentStep[range])
+                let value = Double(token.filter { $0.isNumber || $0 == "." }) ?? 0.3
+                stepKm = (token.contains("km") || token.contains("كم")) ? value : value / 1000
+            }
+            if travelledKm >= stepKm, tripStepIndex + 1 < tripSteps.count { tripStepIndex += 1; tripStartLocation = loc; tripStartKm = tripKm }
+            updateTripUI()
+        }
         guard waitingForFreshLocation, abs(loc.timestamp.timeIntervalSinceNow) <= 60 else { return }
         waitingForFreshLocation = false
         if let destination = pendingDestination { pendingDestination = nil; loadDirections(destination: destination) }
@@ -318,7 +356,11 @@ self.present(SignInViewController(), animated: true)
         goButton.isHidden = true
         routeMapView.isHidden = true; routeLabel.isHidden = true
         googleRouteDestination = destination
+        tripMinutes = 0; tripKm = 0; tripStartKm = 0; tripSteps = []; tripStepIndex = 0
         loadGoogleWebDirections(destination: destination)
+        tripScrapeTimer?.invalidate()
+        tripScrapeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.scrapeGoogleTrip() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.scrapeGoogleTrip() }
         googleRouteTimer?.invalidate()
         googleRouteTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             guard let self = self, !self.mapView.isHidden, !self.googleRouteDestination.isEmpty else { return }
@@ -347,9 +389,53 @@ self.present(SignInViewController(), animated: true)
             mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps?hl=en")!))
         }
     }
+    private func scrapeGoogleTrip() {
+        let js = """
+        (function(){
+          var text=document.body?document.body.innerText:'';
+          var min=text.match(/(\d+)\s*min/);
+          var km=text.match(/([\d.]+)\s*km/);
+          var arr=text.match(/Arrive\s+([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM)?)/i);
+          var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /^(Steps|Preview|الخطوات|معاينة)$/i.test(t);});
+          if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
+          var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /^(Turn|Head|Continue|Merge|Exit|Roundabout|Keep|Take|Arrive|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<90;});
+          document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'){e.style.setProperty('display','none','important');}});
+          return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
+        })()
+        """
+        mapView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self, let raw = result as? String else { return }
+            let parts = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 4 else { return }
+            if let m = Double(parts[0]) { self.tripMinutes = m }
+            if let k = Double(parts[1]) { self.tripKm = k; if self.tripStartKm == 0 { self.tripStartKm = k; self.tripStartLocation = self.latestLocation } }
+            if !parts[2].isEmpty { self.tripArrival = parts[2] }
+            let steps = parts[3].split(separator: "~").map(String.init).filter { !$0.isEmpty }
+            if !steps.isEmpty && steps != self.tripSteps { self.tripSteps = steps; self.tripStepIndex = 0 }
+            self.updateTripUI()
+        }
+    }
+    private func updateTripUI() {
+        guard !googleRouteDestination.isEmpty, !mapView.isHidden else { return }
+        turnBanner.isHidden = false; tripCard.isHidden = false
+        view.bringSubviewToFront(turnBanner); view.bringSubviewToFront(tripCard); view.bringSubviewToFront(mapControls)
+        let step = tripSteps.indices.contains(tripStepIndex) ? tripSteps[tripStepIndex] : "Continue"
+        let arrow = (step.localizedCaseInsensitiveContains("right") || step.contains("يمين")) ? "\u{21B1}" : ((step.localizedCaseInsensitiveContains("left") || step.contains("يسار")) ? "\u{21B0}" : "\u{2191}")
+        turnBanner.text = "\(arrow) \(step)"
+        if tripArrival == "--:--" || tripArrival.isEmpty {
+            let formatter = DateFormatter(); formatter.dateFormat = "h:mm"
+            arrivalValue.text = formatter.string(from: Date().addingTimeInterval(tripMinutes * 60))
+        } else {
+            arrivalValue.text = tripArrival
+        }
+        minutesValue.text = tripMinutes > 0 ? String(Int(tripMinutes.rounded())) : "--"
+        kmValue.text = tripKm > 0 ? String(format: "%.1f", tripKm) : "--"
+    }
     private func stopGoogleRoute() {
         googleRouteTimer?.invalidate(); googleRouteTimer = nil
+        tripScrapeTimer?.invalidate(); tripScrapeTimer = nil
         googleRouteDestination = ""
+        turnBanner.isHidden = true; tripCard.isHidden = true
     }
     private func calculateRoute(to destinationItem: MKMapItem, name: String, alternatives: [MKMapItem] = [], attempt: Int = 0) {
         guard let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate else {
