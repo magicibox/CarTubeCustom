@@ -30,6 +30,7 @@ enum DebugLogger {
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UIApplication.shared.isIdleTimerDisabled = true
         DebugLogger.install(); DebugLogger.log("didFinishLaunching")
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         DebugLogger.install(); DebugLogger.log("didFinishLaunching")
@@ -42,6 +43,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    func sceneDidBecomeActive(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = true }
+    func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false }
     var window: UIWindow?
     private let phoneLocationManager = CLLocationManager()
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -62,6 +65,8 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
+    func sceneDidBecomeActive(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = true }
+    func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false }
     var window: UIWindow?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         DebugLogger.log("carplay window scene willConnect")
@@ -390,7 +395,7 @@ self.present(SignInViewController(), animated: true)
         }
     }
     private func scrapeGoogleTrip() {
-        let js = """
+        let js = #"""
         (function(){
           var text=document.body?document.body.innerText:'';
           var min=text.match(/(\d+)\s*min/);
@@ -402,7 +407,7 @@ self.present(SignInViewController(), animated: true)
           document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'){e.style.setProperty('display','none','important');}});
           return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
         })()
-        """
+        """#
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self, let raw = result as? String else { return }
             let parts = raw.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
