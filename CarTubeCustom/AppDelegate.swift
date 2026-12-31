@@ -285,7 +285,7 @@ self.present(SignInViewController(), animated: true)
         routeLabel.numberOfLines = 3; routeLabel.font = .boldSystemFont(ofSize: 17); routeLabel.isHidden = true; routeLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(routeLabel)
         NSLayoutConstraint.activate([routeLabel.topAnchor.constraint(equalTo: routeMapView.topAnchor), routeLabel.leadingAnchor.constraint(equalTo: routeMapView.leadingAnchor), routeLabel.trailingAnchor.constraint(equalTo: routeMapView.trailingAnchor), routeLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 56)])
-        turnBanner.textColor = .white; turnBanner.backgroundColor = UIColor.black.withAlphaComponent(0.85); turnBanner.textAlignment = .center
+        turnBanner.textColor = .white; turnBanner.backgroundColor = UIColor(red: 0.05, green: 0.45, blue: 0.35, alpha: 0.95); turnBanner.textAlignment = .center
         turnBanner.numberOfLines = 2; turnBanner.font = .boldSystemFont(ofSize: 20); turnBanner.isHidden = true; turnBanner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(turnBanner)
         NSLayoutConstraint.activate([turnBanner.topAnchor.constraint(equalTo: mapView.topAnchor), turnBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), turnBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), turnBanner.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)])
@@ -401,9 +401,11 @@ self.present(SignInViewController(), animated: true)
           var min=text.match(/(\d+)\s*min/);
           var km=text.match(/([\d.]+)\s*km/);
           var arr=text.match(/Arrive\s+([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM)?)/i);
+          var driving=Array.from(document.querySelectorAll('button,a,[role=button]')).find(function(e){var t=((e.getAttribute('aria-label')||'')+' '+(e.textContent||'')).trim();return /^(Driving|بالسيارة|القيادة)/i.test(t);});
+          if(driving&&!window.__drivingForced){window.__drivingForced=true;driving.click();}
           var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /^(Steps|Preview|الخطوات|معاينة)$/i.test(t);});
           if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
-          var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /^(Turn|Head|Continue|Merge|Exit|Roundabout|Keep|Take|Arrive|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<90;});
+          var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /^(Turn|Head|Continue|Merge|Exit|Roundabout|Keep|Take|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<90;});
           document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'){e.style.setProperty('display','none','important');}});
           return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
         })()
