@@ -8,6 +8,7 @@ import MapKit
 import SafariServices
 import SwiftUI
 import MediaPlayer
+import CoreMedia
 
 
 enum DebugLogger {
@@ -44,7 +45,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = true }
-    func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false }
+    func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false; NotificationCenter.default.post(name: Notification.Name("MagiciboxEnterBackground"), object: nil) }
     var window: UIWindow?
     private let phoneLocationManager = CLLocationManager()
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -66,7 +67,7 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = true }
-    func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false }
+    func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false; NotificationCenter.default.post(name: Notification.Name("MagiciboxEnterBackground"), object: nil) }
     var window: UIWindow?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         DebugLogger.log("carplay window scene willConnect")
@@ -81,11 +82,16 @@ final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 
+final class SampleBufferVideoCallView: UIView {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    var sampleBufferDisplayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+}
+
 final class NoInputAccessoryWebView: WKWebView {
     override var inputAccessoryView: UIView? { nil }
 }
 
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate, MKMapViewDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate, MKMapViewDelegate, AVPlayerViewControllerDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
@@ -100,6 +106,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var mapWidth: NSLayoutConstraint!
     private var webLeadingFull: NSLayoutConstraint!
     private var webLeadingSplit: NSLayoutConstraint!
+    private var playerLeadingFull: NSLayoutConstraint?
+    private var playerLeadingSplit: NSLayoutConstraint?
     private var mapSwapped = false
     private let locationManager = CLLocationManager()
     private let mapBanner = UILabel()
@@ -156,6 +164,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         locationManager.startUpdatingLocation()
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)); if isCarPlay { DispatchQueue.main.async { [weak self] in self?.showHome() } }
+        NotificationCenter.default.addObserver(self, selector: #selector(enterBackgroundForPiP), name: Notification.Name("MagiciboxEnterBackground"), object: nil)
         setupKeyboard(); setupLogsButton(); if ProcessInfo.processInfo.arguments.contains("-showMap") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.toggleMap() } }
     }
 
@@ -265,6 +274,7 @@ self.present(SignInViewController(), animated: true)
         mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRouteCoords = []; self?.activeSteps = []; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.stopGoogleRoute(); self?.goButton.isHidden = false; self?.restoreGoogleSearchPage(); self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
+        mapControls.addArrangedSubview(makeButton("PiP") { [weak self] in self?.toggleFloatingWeb() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
         var goConfig = UIButton.Configuration.filled()
         goConfig.title = "Go"
@@ -361,7 +371,7 @@ self.present(SignInViewController(), animated: true)
         goButton.isHidden = true
         routeMapView.isHidden = true; routeLabel.isHidden = true
         googleRouteDestination = destination
-        tripMinutes = 0; tripKm = 0; tripStartKm = 0; tripArrival = "--:--"; tripSteps = []; tripStepIndex = 0; travelledKm = 0
+        tripMinutes = 0; tripKm = 0; tripStartKm = 0; tripArrival = "--:--"; tripSteps = []; tripStepIndex = 0
         loadGoogleWebDirections(destination: destination)
         tripScrapeTimer?.invalidate()
         tripScrapeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.scrapeGoogleTrip() }
@@ -595,6 +605,8 @@ self.present(SignInViewController(), animated: true)
         let show = mapView.isHidden
         mapView.isHidden = !show; mapControls.isHidden = !show; goButton.isHidden = !show || !googleRouteDestination.isEmpty
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
+        playerLeadingFull?.isActive = !show; playerLeadingSplit?.isActive = show
+        if show { view.bringSubviewToFront(mapView) }
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show {
             openingCoordinate = locationManager.location?.coordinate ?? openingCoordinate
@@ -764,13 +776,84 @@ self.present(SignInViewController(), animated: true)
     }
     private func showWebsites() {
         let alert = UIAlertController(title: "Websites", message: nil, preferredStyle: .alert)
-        for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if let u = URL(string: site.urlString) { self?.webNativeKeyboard = true; self?.keyboardBar.isHidden = true; self?.searchLabel.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: u)) } }) }
+        for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if site.urlString.lowercased().contains("alfajertv") { self?.playAlfajerNative(); return }; if let u = URL(string: site.urlString) { self?.webNativeKeyboard = true; self?.keyboardBar.isHidden = true; self?.searchLabel.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: u)) } }) }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() }); present(alert, animated: true)
     }
     private static var cachedLibrary: IPTVLibrary?
     private var xtreamTable: UITableView?
     private var xtreamHeader: UIButton?
     private var playerVC: AVPlayerViewController?
+    private var pipController: AVPictureInPictureController?
+    private var sampleBufferView: SampleBufferVideoCallView?
+    private var videoOutput: AVPlayerItemVideoOutput?
+    private var pipDisplayLink: CADisplayLink?
+    private var floatingWeb = false
+    private func toggleFloatingWeb() {
+        floatingWeb.toggle()
+        webView.layer.cornerRadius = floatingWeb ? 24 : 0
+        webView.clipsToBounds = floatingWeb
+        if floatingWeb {
+            webView.layer.anchorPoint = CGPoint(x: 1, y: 1)
+            webView.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
+            view.bringSubviewToFront(webView)
+            if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
+        } else {
+            webView.transform = .identity
+            webView.layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        }
+        view.layoutIfNeeded()
+    }
+    private func setupPictureInPicture() {
+        guard AVPictureInPictureController.isPictureInPictureSupported(), let playerVC = playerVC, let item = playerVC.player?.currentItem else { return }
+        playerVC.allowsPictureInPicturePlayback = true
+        playerVC.canStartPictureInPictureAutomaticallyFromInline = true
+        playerVC.delegate = self
+        if videoOutput == nil {
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+            item.add(output); videoOutput = output
+        }
+        if pipController == nil {
+            let callVC = AVPictureInPictureVideoCallViewController()
+            callVC.preferredContentSize = CGSize(width: 640, height: 360)
+            let sbView = SampleBufferVideoCallView(frame: callVC.view.bounds)
+            sbView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            sbView.sampleBufferDisplayLayer.videoGravity = .resizeAspect
+            callVC.view.addSubview(sbView); sampleBufferView = sbView
+            let source = AVPictureInPictureController.ContentSource(activeVideoCallSourceView: playerVC.view, contentViewController: callVC)
+            pipController = AVPictureInPictureController(contentSource: source)
+            pipController?.canStartPictureInPictureAutomaticallyFromInline = true
+        }
+        if pipDisplayLink == nil {
+            let link = CADisplayLink(target: self, selector: #selector(copyFrameToSampleBuffer))
+            link.preferredFramesPerSecond = 30
+            link.add(to: .main, forMode: .common)
+            pipDisplayLink = link
+        }
+    }
+    private func stopPiPFrameTimer() {
+        pipDisplayLink?.invalidate(); pipDisplayLink = nil
+    }
+    @objc private func copyFrameToSampleBuffer() {
+        guard let output = videoOutput, let layer = sampleBufferView?.sampleBufferDisplayLayer else { return }
+        let time = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard output.hasNewPixelBuffer(forItemTime: time),
+              let pixelBuffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return }
+        var formatDescription: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescriptionOut: &formatDescription)
+        guard let formatDescription = formatDescription else { return }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var sampleBuffer: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescription: formatDescription, sampleTiming: &timing, sampleBufferOut: &sampleBuffer)
+        if let sampleBuffer = sampleBuffer, layer.isReadyForMoreMediaData {
+            layer.enqueue(sampleBuffer)
+        }
+    }
+    @objc private func enterBackgroundForPiP() {
+        if let pipController = pipController, pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive {
+            pipController.startPictureInPicture()
+        }
+        webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&!v.paused&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');}", completionHandler: nil)
+    }
     private var xtreamRows: [(String, () -> Void)] = []
     private var selectedRow = -1
     private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
@@ -787,10 +870,23 @@ self.present(SignInViewController(), animated: true)
         }
         xtreamTable?.isHidden = false; xtreamHeader?.isHidden = true; refreshBtn?.isHidden = true; xtreamTable?.reloadData(); view.bringSubviewToFront(xtreamTable!); if let h = xtreamHeader { view.bringSubviewToFront(h) }; view.bringSubviewToFront(toolbar)
     }
+    private func playAlfajerNative() {
+        Task { @MainActor in
+            guard let pageURL = URL(string: "https://tv.alfajertv.com/webos/?channel=fajer1-hd2"),
+                  let (data, _) = try? await URLSession.shared.data(from: pageURL),
+                  let html = String(data: data, encoding: .utf8),
+                  let range = html.range(of: "https://live.alfajertv.com"),
+                  let end = html[range.lowerBound...].firstIndex(of: "\""),
+                  let streamURL = URL(string: String(html[range.lowerBound..<end]).replacingOccurrences(of: "&amp;", with: "&"))
+            else { return }
+            self.webView.isHidden = true
+            self.playXtream(streamURL)
+        }
+    }
     private func showXtream() {
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
         if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.view.backgroundColor = .black; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
-            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
+            playerLeadingFull = vc.view.leadingAnchor.constraint(equalTo: view.leadingAnchor); playerLeadingSplit = vc.view.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), mapView.isHidden ? playerLeadingFull! : playerLeadingSplit!]) }
         playerVC?.view.isHidden = false; playerVC?.view.backgroundColor = .black
         if let lib = Self.cachedLibrary { showXtreamCategories(lib); return }
         Task { let lib = await IPTVLoader.loadLibrary(); Self.cachedLibrary = lib; await MainActor.run { self.showXtreamCategories(lib) } }
@@ -799,9 +895,9 @@ self.present(SignInViewController(), animated: true)
     private func playXtream(_ url: URL) { lastXtreamURL = url; channelActive = true
         webView.evaluateJavaScript("document.querySelectorAll('video').forEach(function(v){v.pause();v.muted=true;})", completionHandler: nil)
         if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
-            NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), vc.view.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 1.0)]) }
+            playerLeadingFull = vc.view.leadingAnchor.constraint(equalTo: view.leadingAnchor); playerLeadingSplit = vc.view.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), mapView.isHidden ? playerLeadingFull! : playerLeadingSplit!]) }
         if playerVC?.player == nil { playerVC?.player = AVPlayer() }
-        playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false
+        playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false; setupPictureInPicture()
         if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
         fullBtn?.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.refreshBtn?.isHidden = true }
@@ -833,6 +929,7 @@ self.present(SignInViewController(), animated: true)
     private func addCloseBack() { closeBtn?.isHidden = true; backBtn?.isHidden = true }
     private var homeView: UIView?
     private func showHome() {
+        stopPiPFrameTimer()
         webNativeKeyboard = false
         searchTarget = .youtube; keyboardBar.isHidden = true; searchLabel.isHidden = true
         homeView?.removeFromSuperview()
