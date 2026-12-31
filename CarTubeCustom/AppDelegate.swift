@@ -102,7 +102,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var openingCoordinate: CLLocationCoordinate2D?
     private var latestLocation: CLLocation?
     private var pendingDestination: String?
-    private var pendingGoogleStart = false
+    private var lastDestination = ""
     private var waitingForFreshLocation = false
     private var lastDirectionsKey = ""
     private var lastDirectionsAt = Date.distantPast
@@ -139,10 +139,6 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
         if webView === mapView {
-            if pendingGoogleStart {
-                pendingGoogleStart = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.clickGoogleStart() }
-            }
             if searchTarget == .googleMaps && !keyboardBar.isHidden { syncGoogleMapsSearch() }
             return
         }
@@ -284,48 +280,12 @@ self.present(SignInViewController(), animated: true)
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
-        let directions = "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&dir_action=navigate&hl=en"
+        let directions = "https://maps.google.com/maps?saddr=\(encodedOrigin)&daddr=\(encodedDestination)&dirflg=d&hl=en&output=embed"
+        lastDestination = destination
         lastDirectionsKey = currentLocationOrigin() + "|" + destination
         lastDirectionsAt = Date()
-        pendingGoogleStart = true
+        mapView.pageZoom = 1.0
         if let url = URL(string: directions) { mapView.load(URLRequest(url: url)) }
-    }
-    private func clickGoogleStart(attempt: Int = 0) {
-        let js = """
-        (function(){
-          if(document.activeElement)document.activeElement.blur();
-          function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
-          function label(e){return ((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).replace(/\\s+/g,' ').trim();}
-          function press(e){
-            e.scrollIntoView({block:'center'});
-            ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(type){
-              var ev;
-              try{ev=new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch'});}
-              catch(_){ev=new MouseEvent(type,{bubbles:true,cancelable:true});}
-              e.dispatchEvent(ev);
-            });
-            if(e.click)e.click();
-          }
-          var els=Array.from(document.querySelectorAll('button,[role=button],a')).filter(shown);
-          var start=els.find(function(e){return /(^|\\s)(Start|Go)(\\s|$)/i.test(label(e));})||els.find(function(e){return /Start navigation|Begin navigation/i.test(label(e));});
-          if(start){press(start);return 'start';}
-          var directions=els.find(function(e){return /(^|\\s)Directions(\\s|$)/i.test(label(e));});
-          if(directions){press(directions);return 'directions';}
-          if(!window.__magiciboxRouteClicked){
-            var route=els.find(function(e){var t=label(e);return /\\d+\\s*(min|hr)/i.test(t)&&/(km|mi)/i.test(t);});
-            if(route){window.__magiciboxRouteClicked=true;press(route);return 'route';}
-          }
-          var scrollers=Array.from(document.querySelectorAll('*')).filter(function(e){return e.scrollHeight>e.clientHeight+80&&e.clientHeight>120;});
-          if(scrollers.length){scrollers.sort(function(a,b){return b.clientHeight-a.clientHeight;});scrollers[0].scrollTop+=700;return 'scrolled';}
-          return 'none';
-        })()
-        """
-        mapView.evaluateJavaScript(js) { [weak self] result, _ in
-            let action = result as? String ?? "none"
-            if action != "start" && attempt < 12 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.clickGoogleStart(attempt: attempt + 1) }
-            }
-        }
     }
     private func startGoogleNavigation(force: Bool = false) {
         enlargeMapForDirections()
@@ -345,13 +305,9 @@ self.present(SignInViewController(), animated: true)
         """
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
-            let destination = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = self.currentLocationOrigin() + "|" + destination
-            if destination.isEmpty || (key == self.lastDirectionsKey && Date().timeIntervalSince(self.lastDirectionsAt) < 120) {
-                self.clickGoogleStart()
-            } else {
-                self.loadDirections(destination: destination)
-            }
+            let extracted = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let destination = extracted.isEmpty ? self.lastDestination : extracted
+            if !destination.isEmpty { self.loadDirections(destination: destination) }
         }
     }
     private func toggleMap() {
