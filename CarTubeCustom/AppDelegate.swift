@@ -297,7 +297,7 @@ self.present(SignInViewController(), animated: true)
         NSLayoutConstraint.activate([tripStack.topAnchor.constraint(equalTo: tripCard.topAnchor), tripStack.bottomAnchor.constraint(equalTo: tripCard.bottomAnchor), tripStack.leadingAnchor.constraint(equalTo: tripCard.leadingAnchor), tripStack.trailingAnchor.constraint(equalTo: tripCard.trailingAnchor)])
         for (value, caption) in [(arrivalValue, "arrival"), (minutesValue, "min"), (kmValue, "km")] {
             let column = UIStackView(); column.axis = .vertical; column.alignment = .center; column.distribution = .fillEqually
-            value.textColor = .white; value.font = .boldSystemFont(ofSize: 26); value.textAlignment = .center; value.text = "--"
+            value.textColor = .white; value.font = .boldSystemFont(ofSize: 26); value.textAlignment = .center; value.text = "--"; value.adjustsFontSizeToFitWidth = true; value.minimumScaleFactor = 0.6; value.numberOfLines = 1
             let cap = UILabel(); cap.text = caption; cap.textColor = .white; cap.font = .systemFont(ofSize: 15); cap.textAlignment = .center
             column.addArrangedSubview(value); column.addArrangedSubview(cap); tripStack.addArrangedSubview(column)
         }
@@ -381,7 +381,7 @@ self.present(SignInViewController(), animated: true)
         let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
         mapView.pageZoom = 1.0
-        mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&hl=en")!))
+        mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&hl=en&dirflg=d")!))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             self?.mapView.evaluateJavaScript("setInterval(function(){document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Start'){e.style.setProperty('display','none','important');}});},500);", completionHandler: nil)
         }
@@ -403,10 +403,10 @@ self.present(SignInViewController(), animated: true)
           var arr=text.match(/Arrive\s+([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM)?)/i);
           var driving=Array.from(document.querySelectorAll('button,a,[role=button]')).find(function(e){var t=((e.getAttribute('aria-label')||'')+' '+(e.textContent||'')).trim();return /^(Driving|بالسيارة|القيادة)/i.test(t);});
           if(driving&&!window.__drivingForced){window.__drivingForced=true;driving.click();}
-          var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /^(Steps|Preview|الخطوات|معاينة)$/i.test(t);});
+          var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /(Steps|Preview|الخطوات|معاينة)/i.test(t)&&t.length<30;});
           if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
           var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /^(Turn|Head|Continue|Merge|Exit|Roundabout|Keep|Take|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<90;});
-          document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'){e.style.setProperty('display','none','important');}});
+          document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'||t==='الفتح في التطبيق'||t==='استخدم التطبيق'){e.style.setProperty('display','none','important');}});
           return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
         })()
         """#
@@ -430,10 +430,10 @@ self.present(SignInViewController(), animated: true)
         let arrow = (step.localizedCaseInsensitiveContains("right") || step.contains("يمين")) ? "\u{21B1}" : ((step.localizedCaseInsensitiveContains("left") || step.contains("يسار")) ? "\u{21B0}" : "\u{2191}")
         turnBanner.text = "\(arrow) \(step)"
         if tripArrival == "--:--" || tripArrival.isEmpty {
-            let formatter = DateFormatter(); formatter.dateFormat = "h:mm"
+            let formatter = DateFormatter(); formatter.dateFormat = "HH:mm"
             arrivalValue.text = formatter.string(from: Date().addingTimeInterval(tripMinutes * 60))
         } else {
-            arrivalValue.text = tripArrival
+            arrivalValue.text = tripArrival.replacingOccurrences(of: " AM", with: "").replacingOccurrences(of: " PM", with: "")
         }
         minutesValue.text = tripMinutes > 0 ? String(Int(tripMinutes.rounded())) : "--"
         kmValue.text = tripKm > 0 ? String(format: "%.1f", tripKm) : "--"
