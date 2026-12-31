@@ -111,6 +111,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var googleRouteTimer: Timer?
     private var googleRouteDestination = ""
     private var webNativeKeyboard = false
+    private var splitButton: UIButton?
     private var openingCoordinate: CLLocationCoordinate2D?
     private var latestLocation: CLLocation?
     private var pendingDestination: String?
@@ -187,6 +188,11 @@ self.present(SignInViewController(), animated: true)
         let handle = UIButton(type: .system); handle.setImage(UIImage(systemName: "ellipsis.circle.fill"), for: .normal); handle.tintColor = UIColor(white: 0.65, alpha: 1); handle.backgroundColor = UIColor.black.withAlphaComponent(0.45); handle.layer.cornerRadius = 22; handle.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(handle)
         NSLayoutConstraint.activate([handle.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12), handle.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), handle.widthAnchor.constraint(equalToConstant: 44), handle.heightAnchor.constraint(equalToConstant: 44)])
         handle.addAction(UIAction { [weak self] _ in self?.showToolbar() }, for: .touchUpInside)
+        if isCarPlay {
+            let split = UIButton(type: .system); split.setImage(UIImage(systemName: "rectangle.split.2x1.fill"), for: .normal); split.tintColor = .white; split.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.85); split.layer.cornerRadius = 22; split.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(split); splitButton = split
+            NSLayoutConstraint.activate([split.centerYAnchor.constraint(equalTo: view.centerYAnchor), split.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), split.widthAnchor.constraint(equalToConstant: 44), split.heightAnchor.constraint(equalToConstant: 44)])
+            split.addAction(UIAction { [weak self] _ in self?.toggleMap() }, for: .touchUpInside)
+        }
         showToolbar()
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
@@ -244,7 +250,7 @@ self.present(SignInViewController(), animated: true)
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
-        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRouteCoords = []; self?.activeSteps = []; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.stopGoogleRoute(); self?.goButton.isHidden = false; self?.openGoogleMapsSearchKeyboard() })
+        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRouteCoords = []; self?.activeSteps = []; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.stopGoogleRoute(); self?.goButton.isHidden = false; self?.restoreGoogleSearchPage(); self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
@@ -312,13 +318,34 @@ self.present(SignInViewController(), animated: true)
         goButton.isHidden = true
         routeMapView.isHidden = true; routeLabel.isHidden = true
         googleRouteDestination = destination
-        loadEmbedFallback(destination: destination)
+        loadGoogleWebDirections(destination: destination)
         googleRouteTimer?.invalidate()
-        googleRouteTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        googleRouteTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             guard let self = self, !self.mapView.isHidden, !self.googleRouteDestination.isEmpty else { return }
-            self.loadEmbedFallback(destination: self.googleRouteDestination)
+            self.loadGoogleWebDirections(destination: self.googleRouteDestination)
         }
         view.bringSubviewToFront(mapControls)
+    }
+    private func loadGoogleWebDirections(destination: String) {
+        if destination.hasPrefix("http") { return }
+        routeMapView.isHidden = true; routeLabel.isHidden = true
+        mapView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
+        mapView.pageZoom = 1.0
+        mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&hl=en")!))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.mapView.evaluateJavaScript("setInterval(function(){document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Start'){e.style.setProperty('display','none','important');}});},500);", completionHandler: nil)
+        }
+    }
+    private func restoreGoogleSearchPage() {
+        mapView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        if let c = openingCoordinate {
+            mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps/@\(c.latitude),\(c.longitude),15z?hl=en")!))
+        } else {
+            mapView.load(URLRequest(url: URL(string: "https://www.google.com/maps?hl=en")!))
+        }
     }
     private func stopGoogleRoute() {
         googleRouteTimer?.invalidate(); googleRouteTimer = nil
@@ -685,6 +712,7 @@ self.present(SignInViewController(), animated: true)
         fullBtn?.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.refreshBtn?.isHidden = true }
         toolbar.isHidden = true
+        if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
         if playerVC?.view.gestureRecognizers?.isEmpty ?? true { let tap = UITapGestureRecognizer(target: self, action: #selector(toggleChannelList)); playerVC?.view.addGestureRecognizer(tap) }
         if channelBackBtn == nil { let b = UIButton(type: .system); b.setImage(UIImage(systemName: "chevron.backward"), for: .normal); b.tintColor = .white; b.backgroundColor = UIColor(white: 0.3, alpha: 0.9); b.layer.cornerRadius = 22; b.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(b); channelBackBtn = b
             b.addAction(UIAction { [weak self] _ in self?.xtreamTable?.isHidden = false; self?.xtreamHeader?.isHidden = false; self?.refreshBtn?.isHidden = false; if let t = self?.xtreamTable { self?.view.bringSubviewToFront(t) }; if let h = self?.xtreamHeader { self?.view.bringSubviewToFront(h) }; if let r = self?.refreshBtn { self?.view.bringSubviewToFront(r) } }, for: .touchUpInside)
