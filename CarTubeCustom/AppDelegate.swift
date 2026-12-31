@@ -102,6 +102,10 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var goButton: UIButton!
     private var routeMapView: MKMapView!
     private let routeLabel = UILabel()
+    private var activeRoute: MKRoute?
+    private var activeDestinationItem: MKMapItem?
+    private var activeDestinationName = ""
+    private var lastRerouteAt = Date.distantPast
     private var openingCoordinate: CLLocationCoordinate2D?
     private var latestLocation: CLLocation?
     private var pendingDestination: String?
@@ -235,7 +239,7 @@ self.present(SignInViewController(), animated: true)
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
-        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.openGoogleMapsSearchKeyboard() })
+        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRoute = nil; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
@@ -280,6 +284,7 @@ self.present(SignInViewController(), animated: true)
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last, loc.horizontalAccuracy >= 0 else { return }
         latestLocation = loc; openingCoordinate = loc.coordinate
+        updateNavigationLabel(location: loc)
         guard waitingForFreshLocation, abs(loc.timestamp.timeIntervalSinceNow) <= 60 else { return }
         waitingForFreshLocation = false
         if let destination = pendingDestination { pendingDestination = nil; loadDirections(destination: destination) }
@@ -314,40 +319,89 @@ self.present(SignInViewController(), animated: true)
         if let c = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate {
             request.region = MKCoordinateRegion(center: c, span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6))
         }
-        MKLocalSearch(request: request).start { [weak self] response, _ in
+        MKLocalSearch(request: request).start { [weak self] response, error in
             guard let self = self else { return }
-            if let item = response?.mapItems.first {
-                self.calculateRoute(to: item, name: item.name ?? destination)
+            let items = response?.mapItems ?? []
+            DebugLogger.log("local search [\(destination)] items=\(items.count) error=\(String(describing: error))")
+            if items.isEmpty {
+                self.showRouteError("Place not found: \(destination)", fallback: destination)
             } else {
-                self.loadEmbedFallback(destination: destination)
+                self.calculateRoute(to: items[0], name: items[0].name ?? destination, alternatives: Array(items.dropFirst()))
             }
         }
     }
-    private func calculateRoute(to destinationItem: MKMapItem, name: String) {
-        guard let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate else {
-            loadEmbedFallback(destination: name); return
-        }
+    private func calculateRoute(to destinationItem: MKMapItem, name: String, alternatives: [MKMapItem] = [], attempt: Int = 0) {
         let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-        request.destination = destinationItem
+        if attempt == 0, let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate {
+            request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        } else {
+            request.source = MKMapItem.forCurrentLocation()
+        }
+        request.destination = attempt == 0 ? destinationItem : MKMapItem(placemark: MKPlacemark(coordinate: destinationItem.placemark.coordinate))
         request.transportType = .automobile
-        request.requestsAlternateRoutes = false
-        MKDirections(request: request).calculate { [weak self] response, _ in
+        request.requestsAlternateRoutes = true
+        request.departureDate = Date()
+        MKDirections(request: request).calculate { [weak self] response, error in
             guard let self = self else { return }
             guard let route = response?.routes.first else {
-                self.loadEmbedFallback(destination: name); return
+                DebugLogger.log("directions fail attempt=\(attempt) to=[\(name)] error=\(String(describing: error))")
+                if attempt == 0 {
+                    self.calculateRoute(to: destinationItem, name: name, alternatives: alternatives, attempt: 1)
+                } else if let next = alternatives.first {
+                    self.calculateRoute(to: next, name: next.name ?? name, alternatives: Array(alternatives.dropFirst()))
+                } else {
+                    self.showRouteError("Route failed: \(error?.localizedDescription ?? "no route")", fallback: name)
+                }
+                return
             }
+            self.activeRoute = route; self.activeDestinationItem = destinationItem; self.activeDestinationName = name
             self.routeMapView.removeOverlays(self.routeMapView.overlays)
             self.routeMapView.removeAnnotations(self.routeMapView.annotations.filter { !($0 is MKUserLocation) })
             self.routeMapView.addOverlay(route.polyline)
             let pin = MKPointAnnotation(); pin.coordinate = destinationItem.placemark.coordinate; pin.title = name
             self.routeMapView.addAnnotation(pin)
-            self.routeMapView.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 80, left: 40, bottom: 120, right: 40), animated: true)
             let minutes = Int((route.expectedTravelTime / 60).rounded())
             let km = route.distance / 1000
             let firstStep = route.steps.first(where: { !$0.instructions.isEmpty })?.instructions ?? ""
             self.routeLabel.text = "\(minutes) min - \(String(format: "%.1f", km)) km\n\(firstStep)"
+            if let origin = (self.freshLocation() ?? self.latestLocation ?? self.locationManager.location)?.coordinate {
+                let camera = MKMapCamera(lookingAtCenter: origin, fromDistance: 900, pitch: 45, heading: self.latestLocation?.course ?? 0)
+                self.routeMapView.setCamera(camera, animated: true)
+            }
+            self.routeMapView.setUserTrackingMode(.followWithHeading, animated: true)
+            self.locationManager.startUpdatingLocation()
             DebugLogger.log("native route ok \(minutes)min \(km)km to \(name)")
+        }
+    }
+    private func showRouteError(_ message: String, fallback: String) {
+        routeMapView.isHidden = false; routeLabel.isHidden = false
+        routeLabel.text = message
+        view.bringSubviewToFront(routeMapView); view.bringSubviewToFront(routeLabel)
+        view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self = self, self.activeRoute == nil else { return }
+            self.loadEmbedFallback(destination: fallback)
+        }
+    }
+    private func updateNavigationLabel(location: CLLocation) {
+        guard let route = activeRoute, !routeMapView.isHidden else { return }
+        let destination = activeDestinationItem?.placemark.coordinate
+        let remainingKm = destination.map { location.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) / 1000 } ?? route.distance / 1000
+        let nextStep = route.steps.first(where: { step in
+            !step.instructions.isEmpty && step.polyline.coordinate.latitude != 0 &&
+            location.distance(from: CLLocation(latitude: step.polyline.coordinate.latitude, longitude: step.polyline.coordinate.longitude)) > 40
+        })?.instructions ?? route.steps.last?.instructions ?? ""
+        routeLabel.text = "\(String(format: "%.1f", remainingKm)) km to \(activeDestinationName)\n\(nextStep)"
+        var nearest = Double.greatestFiniteMagnitude
+        let points = route.polyline.points()
+        for i in 0..<route.polyline.pointCount {
+            let c = points[i].coordinate
+            nearest = min(nearest, location.distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)))
+        }
+        if nearest > 90, Date().timeIntervalSince(lastRerouteAt) > 30, let item = activeDestinationItem {
+            lastRerouteAt = Date()
+            DebugLogger.log("reroute off-route \(Int(nearest))m")
+            calculateRoute(to: item, name: activeDestinationName)
         }
     }
     private func loadEmbedFallback(destination: String) {
@@ -420,6 +474,7 @@ self.present(SignInViewController(), animated: true)
             view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
             if !keyboardBar.isHidden { view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar) }
         } else {
+            activeRoute = nil; routeMapView.setUserTrackingMode(.none, animated: false)
             routeMapView.isHidden = true; routeLabel.isHidden = true
             searchTarget = .youtube
             searchText = ""; searchLabel.text = ""

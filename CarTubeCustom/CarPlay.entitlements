@@ -8,6 +8,8 @@
 	<string>ABCDE12345.com.local.carbrowser</string>
 	<key>com.apple.backboard.displaybrightness</key>
 	<true/>
+	<key>com.apple.developer.maps</key>
+	<true/>
 	<key>com.apple.developer.team-identifier</key>
 	<string>ABCDE12345</string>
 	<key>com.apple.multitasking.systemappassertions</key>
