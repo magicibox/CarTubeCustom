@@ -42,8 +42,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private let phoneLocationManager = CLLocationManager()
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         DebugLogger.log("phone scene willConnect")
+        phoneLocationManager.desiredAccuracy = kCLLocationAccuracyBest
+        phoneLocationManager.requestWhenInUseAuthorization()
+        phoneLocationManager.startUpdatingLocation()
         guard let ws = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: ws)
         w.rootViewController = UIHostingController(rootView: TabView {
@@ -75,7 +79,7 @@ final class NoInputAccessoryWebView: WKWebView {
     override var inputAccessoryView: UIView? { nil }
 }
 
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
@@ -96,6 +100,10 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var mapControls: UIStackView!
     private var goButton: UIButton!
     private var openingCoordinate: CLLocationCoordinate2D?
+    private var latestLocation: CLLocation?
+    private var pendingDestination: String?
+    private var pendingGoogleStart = false
+    private var waitingForFreshLocation = false
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -117,8 +125,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         view.addSubview(webView)
         webLeadingFull = webView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
         NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: view.topAnchor), webView.bottomAnchor.constraint(equalTo: view.bottomAnchor), webLeadingFull, webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
-        setupMap(); locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        if !isCarPlay { locationManager.requestWhenInUseAuthorization() }; locationManager.startUpdatingLocation()
+        setupMap(); locationManager.delegate = self; locationManager.desiredAccuracy = kCLLocationAccuracyBest; locationManager.distanceFilter = kCLDistanceFilterNone
+        locationManager.startUpdatingLocation()
         DebugLogger.log("loading youtube")
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)); if isCarPlay { DispatchQueue.main.async { [weak self] in self?.showHome() } }
         setupKeyboard(); setupLogsButton(); if ProcessInfo.processInfo.arguments.contains("-showMap") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.toggleMap() } }
@@ -129,6 +137,10 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DebugLogger.log("web finished \(webView.url?.absoluteString ?? "")")
         if webView === mapView {
+            if pendingGoogleStart {
+                pendingGoogleStart = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.clickGoogleStart() }
+            }
             if searchTarget == .googleMaps && !keyboardBar.isHidden { syncGoogleMapsSearch() }
             return
         }
@@ -193,9 +205,10 @@ self.present(SignInViewController(), animated: true)
           function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
           var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.id!=='searchboxinput';});
           if(inputs.length>=2){
-            var origin=inputs[0],row=origin;
-            for(var i=0;i<6&&row.parentElement;i++){row=row.parentElement;var r=row.getBoundingClientRect();if(r.height>=36&&r.height<=96&&r.width>=180)break;}
-            row.style.setProperty('display','none','important');
+            var origin=inputs[0],destination=inputs[inputs.length-1],branch=origin;
+            while(branch.parentElement&&!branch.parentElement.contains(destination))branch=branch.parentElement;
+            branch.style.setProperty('display','none','important');
+            origin.style.setProperty('display','none','important');
           }
           document.querySelectorAll('button,[role=button]').forEach(function(e){
             var t=((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).trim();
@@ -225,28 +238,55 @@ self.present(SignInViewController(), animated: true)
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
-        goButton = UIButton(type: .system)
-        goButton.setTitle("Go", for: .normal)
-        goButton.setTitleColor(.white, for: .normal)
-        goButton.titleLabel?.font = .boldSystemFont(ofSize: 20)
-        goButton.backgroundColor = .systemGreen
-        goButton.layer.cornerRadius = 22
+        var goConfig = UIButton.Configuration.filled()
+        goConfig.title = "Go"
+        goConfig.baseBackgroundColor = .systemGreen
+        goConfig.baseForegroundColor = .white
+        goConfig.cornerStyle = .capsule
+        goButton = UIButton(configuration: goConfig)
         goButton.isHidden = true
         goButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(goButton)
-        NSLayoutConstraint.activate([goButton.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -8), goButton.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8), goButton.widthAnchor.constraint(equalToConstant: 92), goButton.heightAnchor.constraint(equalToConstant: 44)])
+        NSLayoutConstraint.activate([goButton.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -8), goButton.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8), goButton.widthAnchor.constraint(equalToConstant: 120), goButton.heightAnchor.constraint(equalToConstant: 52)])
         goButton.addAction(UIAction { [weak self] _ in self?.startGoogleNavigation() }, for: .touchUpInside)
     }
+    private func freshLocation() -> CLLocation? {
+        let candidate = latestLocation ?? locationManager.location
+        guard let loc = candidate, loc.horizontalAccuracy >= 0, loc.horizontalAccuracy <= 200, abs(loc.timestamp.timeIntervalSinceNow) <= 60 else { return nil }
+        return loc
+    }
     private func currentLocationOrigin() -> String {
-        if let c = locationManager.location?.coordinate ?? openingCoordinate { return "\(c.latitude),\(c.longitude)" }
+        if let c = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate { return "\(c.latitude),\(c.longitude)" }
+        if let c = openingCoordinate { return "\(c.latitude),\(c.longitude)" }
         return "Current Location"
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let loc = locations.last, loc.horizontalAccuracy >= 0 else { return }
+        latestLocation = loc; openingCoordinate = loc.coordinate
+        guard waitingForFreshLocation, abs(loc.timestamp.timeIntervalSinceNow) <= 60 else { return }
+        waitingForFreshLocation = false
+        if let destination = pendingDestination { pendingDestination = nil; loadDirections(destination: destination) }
+        else { startGoogleNavigation(force: true) }
+    }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard waitingForFreshLocation else { return }
+        waitingForFreshLocation = false
+        if let destination = pendingDestination { pendingDestination = nil; loadDirections(destination: destination) }
+        else { startGoogleNavigation(force: true) }
     }
     private func enlargeMapForDirections() {
         if !mapSwapped { swapMap() }
     }
-    private func startGoogleNavigation(attempt: Int = 0) {
-        if attempt == 0 { enlargeMapForDirections() }
-        let originJSON = jsonArray([currentLocationOrigin()])
+    private func loadDirections(destination: String) {
+        enlargeMapForDirections()
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
+        let directions = "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&dir_action=navigate&hl=en"
+        pendingGoogleStart = true
+        if let url = URL(string: directions) { mapView.load(URLRequest(url: url)) }
+    }
+    private func clickGoogleStart(attempt: Int = 0) {
         let js = """
         (function(){
           if(document.activeElement)document.activeElement.blur();
@@ -255,23 +295,45 @@ self.present(SignInViewController(), animated: true)
           var els=Array.from(document.querySelectorAll('button,[role=button],a')).filter(shown);
           var start=els.find(function(e){return /^(Start|Go)$/i.test(label(e));})||els.find(function(e){return /Start navigation/i.test(label(e));});
           if(start){start.click();return 'start';}
-          var route=els.find(function(e){var t=label(e);return /\\d+\\s*(min|hr)/i.test(t)&&/(km|mi)/i.test(t);});
-          if(route){route.click();return 'route';}
           var directions=els.find(function(e){return /^Directions$/i.test(label(e));});
-          if(directions){directions.click();return 'route';}
+          if(directions){directions.click();return 'directions';}
+          if(\(attempt)==0){
+            var route=els.find(function(e){var t=label(e);return /\\d+\\s*(min|hr)/i.test(t)&&/(km|mi)/i.test(t);});
+            if(route){route.click();return 'route';}
+          }
           var scrollers=Array.from(document.querySelectorAll('*')).filter(function(e){return e.scrollHeight>e.clientHeight+80&&e.clientHeight>120;});
-          if(scrollers.length&&\(attempt)<2){scrollers.sort(function(a,b){return b.clientHeight-a.clientHeight;});scrollers[0].scrollTop+=700;return 'scrolled';}
-          var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.value.trim();});
-          if(inputs.length){var dest=inputs[inputs.length-1].value.trim();location.href='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(\(originJSON)[0])+'&destination='+encodeURIComponent(dest)+'&travelmode=driving&dir_action=navigate&hl=en';return 'directions-url';}
+          if(scrollers.length&&\(attempt)<3){scrollers.sort(function(a,b){return b.clientHeight-a.clientHeight;});scrollers[0].scrollTop+=700;return 'scrolled';}
           return 'none';
         })()
         """
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
-            guard let self = self else { return }
             let action = result as? String ?? "none"
-            if (action == "route" || action == "scrolled") && attempt < 3 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startGoogleNavigation(attempt: attempt + 1) }
+            if (action == "directions" || action == "route" || action == "scrolled") && attempt < 4 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.clickGoogleStart(attempt: attempt + 1) }
             }
+        }
+    }
+    private func startGoogleNavigation(force: Bool = false) {
+        enlargeMapForDirections()
+        if !force && freshLocation() == nil {
+            waitingForFreshLocation = true; pendingDestination = nil
+            locationManager.requestLocation()
+            return
+        }
+        let js = """
+        (function(){
+          function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
+          var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.id!=='searchboxinput'&&e.value.trim();});
+          if(inputs.length)return inputs[inputs.length-1].value.trim();
+          var search=document.querySelector('#searchboxinput');
+          return search?search.value.trim():'';
+        })()
+        """
+        mapView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self else { return }
+            let destination = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if destination.isEmpty { self.clickGoogleStart() }
+            else { self.loadDirections(destination: destination) }
         }
     }
     private func toggleMap() {
@@ -429,11 +491,12 @@ self.present(SignInViewController(), animated: true)
             guard !query.isEmpty else { return }
             keyboardBar.isHidden = true; searchLabel.isHidden = true
             enlargeMapForDirections()
-            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-            let encodedDestination = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-            let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
-            let directions = "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&dir_action=navigate&hl=en"
-            if let url = URL(string: directions) { mapView.load(URLRequest(url: url)) }
+            if freshLocation() == nil {
+                pendingDestination = query; waitingForFreshLocation = true
+                locationManager.requestLocation()
+            } else {
+                loadDirections(destination: query)
+            }
             return
         }
         let q = searchText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
