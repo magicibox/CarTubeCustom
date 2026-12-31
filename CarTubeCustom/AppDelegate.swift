@@ -361,7 +361,7 @@ self.present(SignInViewController(), animated: true)
         goButton.isHidden = true
         routeMapView.isHidden = true; routeLabel.isHidden = true
         googleRouteDestination = destination
-        tripMinutes = 0; tripKm = 0; tripStartKm = 0; tripSteps = []; tripStepIndex = 0
+        tripMinutes = 0; tripKm = 0; tripStartKm = 0; tripArrival = "--:--"; tripSteps = []; tripStepIndex = 0; travelledKm = 0
         loadGoogleWebDirections(destination: destination)
         tripScrapeTimer?.invalidate()
         tripScrapeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.scrapeGoogleTrip() }
@@ -397,15 +397,16 @@ self.present(SignInViewController(), animated: true)
     private func scrapeGoogleTrip() {
         let js = #"""
         (function(){
-          var text=document.body?document.body.innerText:'';
-          var min=text.match(/(\d+)\s*min/);
-          var km=text.match(/([\d.]+)\s*km/);
-          var arr=text.match(/Arrive\s+([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM)?)/i);
+          var text=(document.body?document.body.innerText:'').replace(/[٠-٩]/g,function(c){return '٠١٢٣٤٥٦٧٨٩'.indexOf(c);}).replace(/٫/g,'.');
+          var pair=text.match(/(\d+)\s*(?:min|دقيقة|دقائق)\s*\(?\s*([\d.]+)\s*(?:km|كم)/i)||text.match(/([\d.]+)\s*(?:km|كم)[^\n]{0,30}?(\d+)\s*(?:min|دقيقة|دقائق)/i);
+          var min=pair?(pair[0].match(/(\d+)\s*(?:min|دقيقة|دقائق)/i)):text.match(/(\d+)\s*(?:min|دقيقة|دقائق)/i);
+          var km=pair?(pair[0].match(/([\d.]+)\s*(?:km|كم)/i)):text.match(/([\d.]+)\s*(?:km|كم)/i);
+          var arr=text.match(/(?:Arrive|الوصول)\s*:?\s*([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM|ص|م)?)/i);
           var driving=Array.from(document.querySelectorAll('button,a,[role=button]')).find(function(e){var t=((e.getAttribute('aria-label')||'')+' '+(e.textContent||'')).trim();return /^(Driving|بالسيارة|القيادة)/i.test(t);});
           if(driving&&!window.__drivingForced){window.__drivingForced=true;driving.click();}
-          var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /(Steps|Preview|الخطوات|معاينة)/i.test(t)&&t.length<30;});
+          var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /(Steps|Preview|Details|الخطوات|معاينة|التفاصيل)/i.test(t)&&t.length<30;});
           if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
-          var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /^(Turn|Head|Continue|Merge|Exit|Roundabout|Keep|Take|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<90;});
+          var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /(Turn (left|right)|Head (north|south|east|west)|Continue (on|onto|straight)|Merge onto|Take the|Keep (left|right)|At the roundabout|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<110;});
           document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'||t==='الفتح في التطبيق'||t==='استخدم التطبيق'){e.style.setProperty('display','none','important');}});
           return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
         })()
