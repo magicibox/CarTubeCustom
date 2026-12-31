@@ -351,6 +351,11 @@ self.present(SignInViewController(), animated: true)
         }
     }
     private func loadEmbedFallback(destination: String) {
+        if destination.hasPrefix("http") {
+            routeLabel.text = "Choose a destination first"
+            DebugLogger.log("embed fallback blocked url destination")
+            return
+        }
         routeMapView.isHidden = true; routeLabel.isHidden = true
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
@@ -373,13 +378,15 @@ self.present(SignInViewController(), animated: true)
           var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.id!=='searchboxinput'&&e.value.trim();});
           if(inputs.length)return inputs[inputs.length-1].value.trim()+'|'+location.href;
           var search=document.querySelector('#searchboxinput');
-          return (search?search.value.trim():'')+'|'+location.href;
+          if(search&&search.value.trim())return search.value.trim()+'|'+location.href;
+          var title=document.querySelector('h1');
+          return (title?title.textContent.trim():'')+'|'+location.href;
         })()
         """
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
             let raw = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let pieces = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            let pieces = raw.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             let extracted = pieces.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let pageURL = pieces.count > 1 ? pieces[1] : ""
             var destination = extracted.isEmpty ? self.lastDestination : extracted
@@ -389,7 +396,8 @@ self.present(SignInViewController(), animated: true)
                let lngRange = Range(match.range(at: 2), in: pageURL) {
                 destination = "\(pageURL[latRange]),\(pageURL[lngRange])"
             }
-            if !destination.isEmpty { self.loadDirections(destination: destination) }
+            DebugLogger.log("go extracted=[\(extracted)] destination=[\(destination)] url=[\(pageURL)]")
+            if !destination.isEmpty && !destination.hasPrefix("http") { self.loadDirections(destination: destination) }
         }
     }
     private func toggleMap() {
