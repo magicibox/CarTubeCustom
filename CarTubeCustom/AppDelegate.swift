@@ -108,6 +108,9 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var activeDestinationItem: MKMapItem?
     private var activeDestinationName = ""
     private var lastRerouteAt = Date.distantPast
+    private var googleRouteTimer: Timer?
+    private var googleRouteDestination = ""
+    private var webNativeKeyboard = false
     private var openingCoordinate: CLLocationCoordinate2D?
     private var latestLocation: CLLocation?
     private var pendingDestination: String?
@@ -124,7 +127,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         if isCarPlay { config.defaultWebpagePreferences.preferredContentMode = .mobile }
-        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){v.muted=(window.__isMuted===true);if(v.paused)v.play().catch(function(){});});var pb=document.querySelector('.vjs-big-play-button,.plyr__control--overlaid,button[aria-label=Play],.play-button,.btn-play');if(pb)pb.click();if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        let script = WKUserScript(source: "setInterval(function(){var b=document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button');if(b)b.click();var a=document.querySelector('.ad-showing video');if(a){a.muted=true;a.playbackRate=16;}document.querySelectorAll('a,button,ytm-button-renderer').forEach(function(e){var t=(e.textContent||'').trim();if(t.includes('فتح تطبيق')||t.includes('Open app')){e.style.setProperty('display','none','important');}});document.querySelectorAll('video').forEach(function(v){v.muted=(window.__isMuted===true);});if(document.activeElement&&(document.activeElement.tagName=='INPUT'||document.activeElement.tagName=='TEXTAREA')){window.webkit.messageHandlers.kb.postMessage('show');}},500);", injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.add(self, name: "kb")
         config.userContentController.addUserScript(script)
         webView = NoInputAccessoryWebView(frame: .zero, configuration: config)
@@ -241,7 +244,7 @@ self.present(SignInViewController(), animated: true)
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
-        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRouteCoords = []; self?.activeSteps = []; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.openGoogleMapsSearchKeyboard() })
+        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.activeRouteCoords = []; self?.activeSteps = []; self?.routeMapView.setUserTrackingMode(.none, animated: false); self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.stopGoogleRoute(); self?.goButton.isHidden = false; self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
@@ -306,31 +309,20 @@ self.present(SignInViewController(), animated: true)
         lastDestination = destination
         lastDirectionsKey = currentLocationOrigin() + "|" + destination
         lastDirectionsAt = Date()
-        routeMapView.isHidden = false; routeLabel.isHidden = false
-        routeLabel.text = "Finding route..."
-        view.bringSubviewToFront(routeMapView); view.bringSubviewToFront(routeLabel)
-        view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton)
-        let parts = destination.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
-        if parts.count == 2, let lat = parts[0], let lng = parts[1], abs(lat) <= 90, abs(lng) <= 180 {
-            calculateRoute(to: MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng))), name: destination)
-            return
+        goButton.isHidden = true
+        routeMapView.isHidden = true; routeLabel.isHidden = true
+        googleRouteDestination = destination
+        loadEmbedFallback(destination: destination)
+        googleRouteTimer?.invalidate()
+        googleRouteTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            guard let self = self, !self.mapView.isHidden, !self.googleRouteDestination.isEmpty else { return }
+            self.loadEmbedFallback(destination: self.googleRouteDestination)
         }
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = destination
-        request.resultTypes = [.address, .pointOfInterest]
-        if let c = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate {
-            request.region = MKCoordinateRegion(center: c, span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6))
-        }
-        MKLocalSearch(request: request).start { [weak self] response, error in
-            guard let self = self else { return }
-            let items = response?.mapItems ?? []
-            DebugLogger.log("local search [\(destination)] items=\(items.count) error=\(String(describing: error))")
-            if items.isEmpty {
-                self.showRouteError("Place not found: \(destination)", fallback: destination)
-            } else {
-                self.calculateRoute(to: items[0], name: items[0].name ?? destination, alternatives: Array(items.dropFirst()))
-            }
-        }
+        view.bringSubviewToFront(mapControls)
+    }
+    private func stopGoogleRoute() {
+        googleRouteTimer?.invalidate(); googleRouteTimer = nil
+        googleRouteDestination = ""
     }
     private func calculateRoute(to destinationItem: MKMapItem, name: String, alternatives: [MKMapItem] = [], attempt: Int = 0) {
         guard let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate else {
@@ -438,7 +430,7 @@ self.present(SignInViewController(), animated: true)
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
-        let src = "https://maps.google.com/maps?saddr=\(encodedOrigin)&daddr=\(encodedDestination)&dirflg=d&hl=en&output=embed"
+        let src = "https://maps.google.com/maps?saddr=\(encodedOrigin)&daddr=\(encodedDestination)&dirflg=d&hl=en&layer=t&ll=\(encodedOrigin)&z=16&output=embed"
         let html = "<html><head><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;padding:0;height:100%}iframe{border:0;width:100%;height:100%}</style></head><body><iframe src='\(src)'></iframe></body></html>"
         mapView.pageZoom = 1.0
         mapView.loadHTMLString(html, baseURL: URL(string: "https://maps.google.com/"))
@@ -480,7 +472,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func toggleMap() {
         let show = mapView.isHidden
-        mapView.isHidden = !show; mapControls.isHidden = !show; goButton.isHidden = !show
+        mapView.isHidden = !show; mapControls.isHidden = !show; goButton.isHidden = !show || !googleRouteDestination.isEmpty
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show {
@@ -498,7 +490,7 @@ self.present(SignInViewController(), animated: true)
             view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
             if !keyboardBar.isHidden { view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar) }
         } else {
-            activeRouteCoords = []; activeSteps = []; routeMapView.setUserTrackingMode(.none, animated: false)
+            stopGoogleRoute(); activeRouteCoords = []; activeSteps = []; routeMapView.setUserTrackingMode(.none, animated: false)
             routeMapView.isHidden = true; routeLabel.isHidden = true
             searchTarget = .youtube
             searchText = ""; searchLabel.text = ""
@@ -594,6 +586,7 @@ self.present(SignInViewController(), animated: true)
         return b
     }
     private func toggleSearchKeyboard() {
+        if webNativeKeyboard { keyboardBar.isHidden = true; searchLabel.isHidden = true; return }
         if !keyboardBar.isHidden {
             keyboardBar.isHidden = true; searchLabel.isHidden = true; return
         }
@@ -650,7 +643,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func showWebsites() {
         let alert = UIAlertController(title: "Websites", message: nil, preferredStyle: .alert)
-        for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if let u = URL(string: site.urlString) { self?.webView.isHidden = false; self?.webView.load(URLRequest(url: u)) } }) }
+        for site in FavoritesStore.sites { alert.addAction(UIAlertAction(title: site.name, style: .default) { [weak self] _ in PageStore.urlString = site.urlString; if let u = URL(string: site.urlString) { self?.webNativeKeyboard = true; self?.keyboardBar.isHidden = true; self?.searchLabel.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: u)) } }) }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.showHome() }); present(alert, animated: true)
     }
     private static var cachedLibrary: IPTVLibrary?
@@ -718,6 +711,7 @@ self.present(SignInViewController(), animated: true)
     private func addCloseBack() { closeBtn?.isHidden = true; backBtn?.isHidden = true }
     private var homeView: UIView?
     private func showHome() {
+        webNativeKeyboard = false
         searchTarget = .youtube; keyboardBar.isHidden = true; searchLabel.isHidden = true
         homeView?.removeFromSuperview()
         let v = UIView(); v.backgroundColor = UIColor(white: 0.08, alpha: 1); v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v); homeView = v
@@ -729,7 +723,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; self?.addCloseBack(); action() }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
-        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
+        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.webNativeKeyboard = false; self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
         tile("TV", "tv.fill") { [weak self] in self?.webView.isHidden = true; self?.showXtream() }
         tile("Web", "globe") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.view.backgroundColor = .black; self?.webView.isHidden = true; self?.showWebsites() }
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor), title.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 30), title.centerXAnchor.constraint(equalTo: v.centerXAnchor), stack.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 40), stack.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 60), stack.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -60)])
@@ -794,18 +788,22 @@ struct FavoriteSite: Codable, Identifiable, Equatable {
 enum FavoritesStore {
     static let defaults: [FavoriteSite] = [
         FavoriteSite(name: "Magicibox", urlString: "https://magicibox.netlify.app"),
-        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com")
+        FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"),
+        FavoriteSite(name: "Google Maps", urlString: "https://www.google.com/maps?hl=en")
     ]
     static var sites: [FavoriteSite] {
         get {
             guard let data = UserDefaults.standard.data(forKey: "favoriteSites"),
                   let decoded = try? JSONDecoder().decode([FavoriteSite].self, from: data),
                   !decoded.isEmpty else { return defaults }
-            if !decoded.contains(where: { $0.urlString.contains("youtube.com") }) {
-                return decoded + [FavoriteSite(
-                    name: "YouTube", urlString: "https://www.youtube.com")]
+            var result = decoded
+            if !result.contains(where: { $0.urlString.contains("youtube.com") }) {
+                result.append(FavoriteSite(name: "YouTube", urlString: "https://www.youtube.com"))
             }
-            return decoded
+            if !result.contains(where: { $0.urlString.contains("google.com/maps") }) {
+                result.append(FavoriteSite(name: "Google Maps", urlString: "https://www.google.com/maps?hl=en"))
+            }
+            return result
         }
         set {
             if let data = try? JSONEncoder().encode(newValue) {
@@ -1253,7 +1251,7 @@ struct YouTubeSignInView: UIViewRepresentable {
 
 extension MainCarPlayViewController: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "kb" { keyboardBar.isHidden = false; searchLabel.isHidden = false; view.bringSubviewToFront(keyboardBar) }
+        if message.name == "kb" { if webNativeKeyboard { return }; keyboardBar.isHidden = false; searchLabel.isHidden = false; view.bringSubviewToFront(keyboardBar) }
     }
 }
 
