@@ -4,6 +4,7 @@ import WebKit
 import AVFoundation
 import AVKit
 import CoreLocation
+import MapKit
 import SafariServices
 import SwiftUI
 import MediaPlayer
@@ -79,7 +80,7 @@ final class NoInputAccessoryWebView: WKWebView {
     override var inputAccessoryView: UIView? { nil }
 }
 
-final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate {
+final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, CLLocationManagerDelegate, MKMapViewDelegate {
     private var webView: WKWebView!
     private let keyboardBar = UIStackView()
     private var arabic = true
@@ -99,6 +100,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private let mapBanner = UILabel()
     private var mapControls: UIStackView!
     private var goButton: UIButton!
+    private var routeMapView: MKMapView!
+    private let routeLabel = UILabel()
     private var openingCoordinate: CLLocationCoordinate2D?
     private var latestLocation: CLLocation?
     private var pendingDestination: String?
@@ -232,7 +235,7 @@ self.present(SignInViewController(), animated: true)
         mapControls = UIStackView(); mapControls.axis = .horizontal; mapControls.spacing = 4; mapControls.isHidden = true; mapControls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mapControls)
         NSLayoutConstraint.activate([mapControls.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8), mapControls.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8)])
-        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.openGoogleMapsSearchKeyboard() })
+        mapControls.addArrangedSubview(makeButton("Dest") { [weak self] in self?.routeMapView.isHidden = true; self?.routeLabel.isHidden = true; self?.openGoogleMapsSearchKeyboard() })
         mapControls.addArrangedSubview(makeButton("Swap") { [weak self] in self?.swapMap() })
         mapControls.addArrangedSubview(makeButton("FillSide") { [weak self] in self?.fillVideo() })
         mapControls.addArrangedSubview(makeButton("Close") { [weak self] in self?.toggleMap() })
@@ -247,6 +250,22 @@ self.present(SignInViewController(), animated: true)
         view.addSubview(goButton)
         NSLayoutConstraint.activate([goButton.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -8), goButton.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8), goButton.widthAnchor.constraint(equalToConstant: 120), goButton.heightAnchor.constraint(equalToConstant: 52)])
         goButton.addAction(UIAction { [weak self] _ in self?.startGoogleNavigation() }, for: .touchUpInside)
+        routeMapView = MKMapView(); routeMapView.translatesAutoresizingMaskIntoConstraints = false; routeMapView.isHidden = true
+        routeMapView.showsUserLocation = true; routeMapView.showsTraffic = true; routeMapView.delegate = self
+        view.addSubview(routeMapView)
+        NSLayoutConstraint.activate([routeMapView.topAnchor.constraint(equalTo: mapView.topAnchor), routeMapView.bottomAnchor.constraint(equalTo: mapView.bottomAnchor), routeMapView.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), routeMapView.trailingAnchor.constraint(equalTo: mapView.trailingAnchor)])
+        routeLabel.textColor = .white; routeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.75); routeLabel.textAlignment = .center
+        routeLabel.numberOfLines = 3; routeLabel.font = .boldSystemFont(ofSize: 17); routeLabel.isHidden = true; routeLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(routeLabel)
+        NSLayoutConstraint.activate([routeLabel.topAnchor.constraint(equalTo: routeMapView.topAnchor), routeLabel.leadingAnchor.constraint(equalTo: routeMapView.leadingAnchor), routeLabel.trailingAnchor.constraint(equalTo: routeMapView.trailingAnchor), routeLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 56)])
+    }
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let line = overlay as? MKPolyline {
+            let renderer = MKPolylineRenderer(polyline: line)
+            renderer.strokeColor = .systemBlue; renderer.lineWidth = 7
+            return renderer
+        }
+        return MKOverlayRenderer(overlay: overlay)
     }
     private func freshLocation() -> CLLocation? {
         let candidate = latestLocation ?? locationManager.location
@@ -277,15 +296,69 @@ self.present(SignInViewController(), animated: true)
     }
     private func loadDirections(destination: String) {
         enlargeMapForDirections()
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-        let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
-        let directions = "https://maps.google.com/maps?saddr=\(encodedOrigin)&daddr=\(encodedDestination)&dirflg=d&hl=en&output=embed"
         lastDestination = destination
         lastDirectionsKey = currentLocationOrigin() + "|" + destination
         lastDirectionsAt = Date()
+        routeMapView.isHidden = false; routeLabel.isHidden = false
+        routeLabel.text = "Finding route..."
+        view.bringSubviewToFront(routeMapView); view.bringSubviewToFront(routeLabel)
+        view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton)
+        let parts = destination.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+        if parts.count == 2, let lat = parts[0], let lng = parts[1], abs(lat) <= 90, abs(lng) <= 180 {
+            calculateRoute(to: MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng))), name: destination)
+            return
+        }
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = destination
+        request.resultTypes = [.address, .pointOfInterest]
+        if let c = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate {
+            request.region = MKCoordinateRegion(center: c, span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6))
+        }
+        MKLocalSearch(request: request).start { [weak self] response, _ in
+            guard let self = self else { return }
+            if let item = response?.mapItems.first {
+                self.calculateRoute(to: item, name: item.name ?? destination)
+            } else {
+                self.loadEmbedFallback(destination: destination)
+            }
+        }
+    }
+    private func calculateRoute(to destinationItem: MKMapItem, name: String) {
+        guard let origin = (freshLocation() ?? latestLocation ?? locationManager.location)?.coordinate ?? openingCoordinate else {
+            loadEmbedFallback(destination: name); return
+        }
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        request.destination = destinationItem
+        request.transportType = .automobile
+        request.requestsAlternateRoutes = false
+        MKDirections(request: request).calculate { [weak self] response, _ in
+            guard let self = self else { return }
+            guard let route = response?.routes.first else {
+                self.loadEmbedFallback(destination: name); return
+            }
+            self.routeMapView.removeOverlays(self.routeMapView.overlays)
+            self.routeMapView.removeAnnotations(self.routeMapView.annotations.filter { !($0 is MKUserLocation) })
+            self.routeMapView.addOverlay(route.polyline)
+            let pin = MKPointAnnotation(); pin.coordinate = destinationItem.placemark.coordinate; pin.title = name
+            self.routeMapView.addAnnotation(pin)
+            self.routeMapView.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 80, left: 40, bottom: 120, right: 40), animated: true)
+            let minutes = Int((route.expectedTravelTime / 60).rounded())
+            let km = route.distance / 1000
+            let firstStep = route.steps.first(where: { !$0.instructions.isEmpty })?.instructions ?? ""
+            self.routeLabel.text = "\(minutes) min - \(String(format: "%.1f", km)) km\n\(firstStep)"
+            DebugLogger.log("native route ok \(minutes)min \(km)km to \(name)")
+        }
+    }
+    private func loadEmbedFallback(destination: String) {
+        routeMapView.isHidden = true; routeLabel.isHidden = true
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
+        let src = "https://maps.google.com/maps?saddr=\(encodedOrigin)&daddr=\(encodedDestination)&dirflg=d&hl=en&output=embed"
+        let html = "<html><head><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;padding:0;height:100%}iframe{border:0;width:100%;height:100%}</style></head><body><iframe src='\(src)'></iframe></body></html>"
         mapView.pageZoom = 1.0
-        if let url = URL(string: directions) { mapView.load(URLRequest(url: url)) }
+        mapView.loadHTMLString(html, baseURL: URL(string: "https://maps.google.com/"))
     }
     private func startGoogleNavigation(force: Bool = false) {
         enlargeMapForDirections()
@@ -298,15 +371,24 @@ self.present(SignInViewController(), animated: true)
         (function(){
           function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
           var inputs=Array.from(document.querySelectorAll('input')).filter(function(e){return shown(e)&&e.id!=='searchboxinput'&&e.value.trim();});
-          if(inputs.length)return inputs[inputs.length-1].value.trim();
+          if(inputs.length)return inputs[inputs.length-1].value.trim()+'|'+location.href;
           var search=document.querySelector('#searchboxinput');
-          return search?search.value.trim():'';
+          return (search?search.value.trim():'')+'|'+location.href;
         })()
         """
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
-            let extracted = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let destination = extracted.isEmpty ? self.lastDestination : extracted
+            let raw = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let pieces = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            let extracted = pieces.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let pageURL = pieces.count > 1 ? pieces[1] : ""
+            var destination = extracted.isEmpty ? self.lastDestination : extracted
+            if let regex = try? NSRegularExpression(pattern: "!3d(-?[0-9.]+)!4d(-?[0-9.]+)"),
+               let match = regex.firstMatch(in: pageURL, range: NSRange(pageURL.startIndex..., in: pageURL)),
+               let latRange = Range(match.range(at: 1), in: pageURL),
+               let lngRange = Range(match.range(at: 2), in: pageURL) {
+                destination = "\(pageURL[latRange]),\(pageURL[lngRange])"
+            }
             if !destination.isEmpty { self.loadDirections(destination: destination) }
         }
     }
@@ -330,6 +412,7 @@ self.present(SignInViewController(), animated: true)
             view.bringSubviewToFront(mapControls); view.bringSubviewToFront(goButton); view.bringSubviewToFront(mapBanner); view.bringSubviewToFront(toolbar)
             if !keyboardBar.isHidden { view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar) }
         } else {
+            routeMapView.isHidden = true; routeLabel.isHidden = true
             searchTarget = .youtube
             searchText = ""; searchLabel.text = ""
             keyboardBar.isHidden = true; searchLabel.isHidden = true
