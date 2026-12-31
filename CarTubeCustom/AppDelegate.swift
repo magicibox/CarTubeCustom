@@ -104,6 +104,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var pendingDestination: String?
     private var pendingGoogleStart = false
     private var waitingForFreshLocation = false
+    private var lastDirectionsKey = ""
+    private var lastDirectionsAt = Date.distantPast
     init(isCarPlay: Bool) { self.isCarPlay = isCarPlay; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -214,7 +216,7 @@ self.present(SignInViewController(), animated: true)
             var t=((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).trim();
             if(/Reverse starting point|Swap starting point|Add destination|Add stop/i.test(t))e.style.setProperty('display','none','important');
           });
-        },700);
+        },200);
         """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         mapView = NoInputAccessoryWebView(frame: .zero, configuration: config)
         mapView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
@@ -283,6 +285,8 @@ self.present(SignInViewController(), animated: true)
         let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
         let directions = "https://www.google.com/maps/dir/?api=1&origin=\(encodedOrigin)&destination=\(encodedDestination)&travelmode=driving&dir_action=navigate&hl=en"
+        lastDirectionsKey = currentLocationOrigin() + "|" + destination
+        lastDirectionsAt = Date()
         pendingGoogleStart = true
         if let url = URL(string: directions) { mapView.load(URLRequest(url: url)) }
     }
@@ -291,24 +295,34 @@ self.present(SignInViewController(), animated: true)
         (function(){
           if(document.activeElement)document.activeElement.blur();
           function shown(e){var r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden';}
-          function label(e){return ((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).trim();}
+          function label(e){return ((e.innerText||e.textContent||'')+' '+(e.getAttribute('aria-label')||'')).replace(/\\s+/g,' ').trim();}
+          function press(e){
+            e.scrollIntoView({block:'center'});
+            ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(type){
+              var ev;
+              try{ev=new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch'});}
+              catch(_){ev=new MouseEvent(type,{bubbles:true,cancelable:true});}
+              e.dispatchEvent(ev);
+            });
+            if(e.click)e.click();
+          }
           var els=Array.from(document.querySelectorAll('button,[role=button],a')).filter(shown);
-          var start=els.find(function(e){return /^(Start|Go)$/i.test(label(e));})||els.find(function(e){return /Start navigation/i.test(label(e));});
-          if(start){start.click();return 'start';}
-          var directions=els.find(function(e){return /^Directions$/i.test(label(e));});
-          if(directions){directions.click();return 'directions';}
-          if(\(attempt)==0){
+          var start=els.find(function(e){return /(^|\\s)(Start|Go)(\\s|$)/i.test(label(e));})||els.find(function(e){return /Start navigation|Begin navigation/i.test(label(e));});
+          if(start){press(start);return 'start';}
+          var directions=els.find(function(e){return /(^|\\s)Directions(\\s|$)/i.test(label(e));});
+          if(directions){press(directions);return 'directions';}
+          if(!window.__magiciboxRouteClicked){
             var route=els.find(function(e){var t=label(e);return /\\d+\\s*(min|hr)/i.test(t)&&/(km|mi)/i.test(t);});
-            if(route){route.click();return 'route';}
+            if(route){window.__magiciboxRouteClicked=true;press(route);return 'route';}
           }
           var scrollers=Array.from(document.querySelectorAll('*')).filter(function(e){return e.scrollHeight>e.clientHeight+80&&e.clientHeight>120;});
-          if(scrollers.length&&\(attempt)<3){scrollers.sort(function(a,b){return b.clientHeight-a.clientHeight;});scrollers[0].scrollTop+=700;return 'scrolled';}
+          if(scrollers.length){scrollers.sort(function(a,b){return b.clientHeight-a.clientHeight;});scrollers[0].scrollTop+=700;return 'scrolled';}
           return 'none';
         })()
         """
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
             let action = result as? String ?? "none"
-            if (action == "directions" || action == "route" || action == "scrolled") && attempt < 4 {
+            if action != "start" && attempt < 12 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.clickGoogleStart(attempt: attempt + 1) }
             }
         }
@@ -332,8 +346,12 @@ self.present(SignInViewController(), animated: true)
         mapView.evaluateJavaScript(js) { [weak self] result, _ in
             guard let self = self else { return }
             let destination = (result as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if destination.isEmpty { self.clickGoogleStart() }
-            else { self.loadDirections(destination: destination) }
+            let key = self.currentLocationOrigin() + "|" + destination
+            if destination.isEmpty || (key == self.lastDirectionsKey && Date().timeIntervalSince(self.lastDirectionsAt) < 120) {
+                self.clickGoogleStart()
+            } else {
+                self.loadDirections(destination: destination)
+            }
         }
     }
     private func toggleMap() {
@@ -514,13 +532,14 @@ self.present(SignInViewController(), animated: true)
     private var xtreamHeader: UIButton?
     private var playerVC: AVPlayerViewController?
     private var xtreamRows: [(String, () -> Void)] = []
+    private var selectedRow = -1
     private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
-        xtreamRows = rows
+        xtreamRows = rows; selectedRow = -1
         if xtreamTable == nil {
-            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.97); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
+            let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.82); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42), t.topAnchor.constraint(equalTo: h.bottomAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.42)])
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)])
             xtreamTable = t
             let r = UIButton(type: .system); r.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal); r.tintColor = .white; r.backgroundColor = UIColor(white: 0.25, alpha: 1); r.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(r); refreshBtn = r
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
@@ -1115,10 +1134,10 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
 extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 15); c.textLabel?.numberOfLines = 1; c.backgroundColor = .clear; c.selectionStyle = .none; return c
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = indexPath.row == selectedRow ? UIColor.systemBlue.withAlphaComponent(0.55) : .clear; c.selectionStyle = .none; return c
     }
-    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 36 }
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { xtreamRows[indexPath.row].1() }
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 28 }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { selectedRow = indexPath.row; tableView.reloadData(); xtreamRows[indexPath.row].1() }
 }
 
 // rebuild 104
