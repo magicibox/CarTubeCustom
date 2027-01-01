@@ -123,6 +123,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var lastRerouteAt = Date.distantPast
     private var googleRouteTimer: Timer?
     private var googleRouteDestination = ""
+    private var embedMapShown = false
     private var webNativeKeyboard = false
     private var splitButton: UIButton?
     private var channelPiPButton: UIButton?
@@ -219,13 +220,13 @@ self.present(SignInViewController(), animated: true)
         handle.addAction(UIAction { [weak self] _ in self?.showToolbar() }, for: .touchUpInside)
         if isCarPlay {
             let split = UIButton(type: .system); split.setTitle("Split", for: .normal); split.setTitleColor(.white, for: .normal); split.titleLabel?.font = .boldSystemFont(ofSize: 13); split.backgroundColor = UIColor(white: 0.15, alpha: 0.95); split.layer.cornerRadius = 22; split.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(split); splitButton = split
-            NSLayoutConstraint.activate([split.centerYAnchor.constraint(equalTo: view.centerYAnchor), split.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), split.widthAnchor.constraint(equalToConstant: 56), split.heightAnchor.constraint(equalToConstant: 44)])
+            NSLayoutConstraint.activate([split.centerYAnchor.constraint(equalTo: view.centerYAnchor), split.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), split.widthAnchor.constraint(equalToConstant: 44), split.heightAnchor.constraint(equalToConstant: 44)])
             styleSideButton(split, title: "Split", symbol: "rectangle.split.2x1.fill"); split.addAction(UIAction { [weak self] _ in self?.toggleMap() }, for: .touchUpInside)
             let pip = UIButton(type: .system); pip.setTitle("PiP", for: .normal); pip.setTitleColor(.white, for: .normal); pip.titleLabel?.font = .boldSystemFont(ofSize: 15); pip.backgroundColor = UIColor(white: 0.15, alpha: 0.95); pip.layer.cornerRadius = 22; pip.translatesAutoresizingMaskIntoConstraints = false; pip.isHidden = true; view.addSubview(pip); channelPiPButton = pip
             NSLayoutConstraint.activate([pip.bottomAnchor.constraint(equalTo: split.topAnchor, constant: -10), pip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), pip.widthAnchor.constraint(equalToConstant: 56), pip.heightAnchor.constraint(equalToConstant: 44)])
             styleSideButton(pip, title: "PiP", symbol: "pip.fill"); pip.addAction(UIAction { [weak self] _ in self?.toggleFloatingPlayer() }, for: .touchUpInside)
             let home = UIButton(type: .system); home.setTitle("Home", for: .normal); home.setTitleColor(.white, for: .normal); home.titleLabel?.font = .boldSystemFont(ofSize: 13); home.backgroundColor = UIColor(white: 0.15, alpha: 0.95); home.layer.cornerRadius = 22; home.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(home); homeButton = home
-            NSLayoutConstraint.activate([home.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 10), home.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), home.widthAnchor.constraint(equalToConstant: 56), home.heightAnchor.constraint(equalToConstant: 44)])
+            NSLayoutConstraint.activate([home.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 10), home.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), home.widthAnchor.constraint(equalToConstant: 44), home.heightAnchor.constraint(equalToConstant: 44)])
             styleSideButton(home, title: "Home", symbol: "house.fill"); home.addAction(UIAction { [weak self] _ in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.showHome() }, for: .touchUpInside)
         }
         showToolbar()
@@ -384,7 +385,7 @@ self.present(SignInViewController(), animated: true)
         lastDirectionsAt = Date()
         goButton.isHidden = true
         routeMapView.isHidden = true; routeLabel.isHidden = true
-        googleRouteDestination = destination
+        googleRouteDestination = destination; embedMapShown = false
         tripMinutes = 0; tripKm = 0; tripStartKm = 0; tripArrival = "--:--"; tripSteps = []; tripStepIndex = 0
         loadGoogleWebDirections(destination: destination)
         tripScrapeTimer?.invalidate()
@@ -393,7 +394,7 @@ self.present(SignInViewController(), animated: true)
         googleRouteTimer?.invalidate()
         googleRouteTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             guard let self = self, !self.mapView.isHidden, !self.googleRouteDestination.isEmpty else { return }
-            self.loadGoogleWebDirections(destination: self.googleRouteDestination)
+            if self.embedMapShown { self.loadEmbedRouteMap() } else { self.loadGoogleWebDirections(destination: self.googleRouteDestination) }
         }
         view.bringSubviewToFront(mapControls)
     }
@@ -409,6 +410,14 @@ self.present(SignInViewController(), animated: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             self?.mapView.evaluateJavaScript("setInterval(function(){document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Start'){e.style.setProperty('display','none','important');}});},500);", completionHandler: nil)
         }
+    }
+    private func loadEmbedRouteMap() {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let dest = googleRouteDestination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let origin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let src = "https://maps.google.com/maps?saddr=\(origin)&daddr=\(dest)&dirflg=d&hl=en&output=embed"
+        let html = "<html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body style='margin:0'><iframe src='\(src)' style='border:0;width:100vw;height:100vh' loading='lazy'></iframe></body></html>"
+        mapView.loadHTMLString(html, baseURL: URL(string: "https://www.google.com"))
     }
     private func restoreGoogleSearchPage() {
         mapView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
@@ -430,7 +439,6 @@ self.present(SignInViewController(), animated: true)
           if(driving&&!window.__drivingForced){window.__drivingForced=true;driving.click();}
           var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /(Steps|Preview|Details|الخطوات|معاينة|التفاصيل)/i.test(t)&&t.length<30;});
           if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
-          if(!window.__routeOpened){var card=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /\d+\s*min/.test(t)&&/[\d.]+\s*km/.test(t)&&t.length<160;}); if(card){window.__routeOpened=true;card.click();}}
           if(!window.__groupOpened){var grp=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /^Take .+ to .+/.test(t)&&t.length<160;}); if(grp){window.__groupOpened=true;grp.click();}}
           var scriptText=Array.from(document.querySelectorAll('script')).map(function(e){return e.textContent||'';}).join(' ');
           var scriptSteps=[]; var re=/(Turn (?:left|right)[^"]{0,80}|Head (?:north|south|east|west|toward)[^"]{0,80}|Continue (?:on|onto|straight)[^"]{0,80}|Merge onto[^"]{0,80}|Take the[^"]{0,80}|Keep (?:left|right)[^"]{0,80}|At the roundabout[^"]{0,80})/g; var m; while((m=re.exec(scriptText))&&scriptSteps.length<12){scriptSteps.push(m[1]);}
@@ -448,7 +456,7 @@ self.present(SignInViewController(), animated: true)
             if !parts[2].isEmpty { self.tripArrival = parts[2] }
             var seen = Set<String>(); let steps = parts[3].split(separator: "~").map(String.init).filter { !$0.isEmpty && seen.insert($0).inserted }
             if !steps.isEmpty && steps != self.tripSteps { self.tripSteps = steps; self.tripStepIndex = 0 }
-            if !steps.isEmpty { self.mapView.evaluateJavaScript("document.querySelectorAll('div').forEach(function(e){var t=(e.textContent||'');if(t.indexOf('from ')===0&&t.indexOf(' to ') > 0&&e.getBoundingClientRect().width<500){var n=e;for(var i=0;i<6&&n;i++){n.style.setProperty('display','none','important');n=n.parentElement;}}});", completionHandler: nil) }
+            if !steps.isEmpty && !self.embedMapShown { self.embedMapShown = true; self.loadEmbedRouteMap() }
             self.updateTripUI()
         }
     }
@@ -727,7 +735,9 @@ self.present(SignInViewController(), animated: true)
         space.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
         bottom.addArrangedSubview(space)
         bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.deleteSearchCharacter() })
+        bottom.addArrangedSubview(actionButton("Clear") { [weak self] in self?.searchText = ""; self?.searchLabel.text = ""; if self?.searchTarget == .googleMaps { self?.syncGoogleMapsSearch() } })
         bottom.addArrangedSubview(actionButton("Search") { [weak self] in self?.doSearch() })
+        bottom.addArrangedSubview(actionButton("✕") { [weak self] in self?.keyboardBar.isHidden = true; self?.searchLabel.isHidden = true; self?.view.endEditing(true) })
         keyboardBar.addArrangedSubview(bottom)
     }
     private func keyButton(_ title: String) -> UIButton { actionButton(title) { [weak self] in self?.typeText(title) } }
@@ -773,7 +783,7 @@ self.present(SignInViewController(), animated: true)
     private func syncGoogleMapsSearch() {
         guard mapLoaded, !mapView.isHidden else { return }
         let json = jsonArray([searchText])
-        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,\(json)[0]);i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));}", completionHandler: nil)
+        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput')||document.querySelector('input[aria-label*=Search i]')||document.querySelector('input[type=text]');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,\(json)[0]);i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));}", completionHandler: nil)
     }
     private func doSearch() {
         if searchTarget == .googleMaps {
@@ -819,7 +829,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func styleSideButton(_ button: UIButton, title: String, symbol: String) {
         var cfg = UIButton.Configuration.gray()
-        cfg.title = title
+        cfg.title = nil
         cfg.image = UIImage(systemName: symbol)
         cfg.imagePlacement = .leading
         cfg.imagePadding = 6
