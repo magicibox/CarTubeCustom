@@ -124,6 +124,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var googleRouteTimer: Timer?
     private var googleRouteDestination = ""
     private var embedMapShown = false
+    private var lastEmbedLocation: CLLocation?
     private var webNativeKeyboard = false
     private var splitButton: UIButton?
     private var channelPiPButton: UIButton?
@@ -219,13 +220,13 @@ self.present(SignInViewController(), animated: true)
         NSLayoutConstraint.activate([handle.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12), handle.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), handle.widthAnchor.constraint(equalToConstant: 44), handle.heightAnchor.constraint(equalToConstant: 44)])
         handle.addAction(UIAction { [weak self] _ in self?.showToolbar() }, for: .touchUpInside)
         if isCarPlay {
-            let split = UIButton(type: .system); split.setTitle("Split", for: .normal); split.setTitleColor(.white, for: .normal); split.titleLabel?.font = .boldSystemFont(ofSize: 13); split.backgroundColor = UIColor(white: 0.15, alpha: 0.95); split.layer.cornerRadius = 22; split.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(split); splitButton = split
+            let split = UIButton(type: .system); splitsplit.setTitleColor(.white, for: .normal); split.titleLabel?.font = .boldSystemFont(ofSize: 13); split.backgroundColor = UIColor(white: 0.15, alpha: 0.95); split.layer.cornerRadius = 22; split.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(split); splitButton = split
             NSLayoutConstraint.activate([split.centerYAnchor.constraint(equalTo: view.centerYAnchor), split.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), split.widthAnchor.constraint(equalToConstant: 44), split.heightAnchor.constraint(equalToConstant: 44)])
             styleSideButton(split, title: "Split", symbol: "rectangle.split.2x1.fill"); split.addAction(UIAction { [weak self] _ in self?.toggleMap() }, for: .touchUpInside)
-            let pip = UIButton(type: .system); pip.setTitle("PiP", for: .normal); pip.setTitleColor(.white, for: .normal); pip.titleLabel?.font = .boldSystemFont(ofSize: 15); pip.backgroundColor = UIColor(white: 0.15, alpha: 0.95); pip.layer.cornerRadius = 22; pip.translatesAutoresizingMaskIntoConstraints = false; pip.isHidden = true; view.addSubview(pip); channelPiPButton = pip
-            NSLayoutConstraint.activate([pip.bottomAnchor.constraint(equalTo: split.topAnchor, constant: -10), pip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), pip.widthAnchor.constraint(equalToConstant: 56), pip.heightAnchor.constraint(equalToConstant: 44)])
+            let pip = UIButton(type: .system); pippip.setTitleColor(.white, for: .normal); pip.titleLabel?.font = .boldSystemFont(ofSize: 15); pip.backgroundColor = UIColor(white: 0.15, alpha: 0.95); pip.layer.cornerRadius = 22; pip.translatesAutoresizingMaskIntoConstraints = false; pip.isHidden = true; view.addSubview(pip); channelPiPButton = pip
+            NSLayoutConstraint.activate([pip.bottomAnchor.constraint(equalTo: split.topAnchor, constant: -10), pip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), pip.widthAnchor.constraint(equalToConstant: 44), pip.heightAnchor.constraint(equalToConstant: 44)])
             styleSideButton(pip, title: "PiP", symbol: "pip.fill"); pip.addAction(UIAction { [weak self] _ in self?.toggleFloatingPlayer() }, for: .touchUpInside)
-            let home = UIButton(type: .system); home.setTitle("Home", for: .normal); home.setTitleColor(.white, for: .normal); home.titleLabel?.font = .boldSystemFont(ofSize: 13); home.backgroundColor = UIColor(white: 0.15, alpha: 0.95); home.layer.cornerRadius = 22; home.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(home); homeButton = home
+            let home = UIButton(type: .system); homehome.setTitleColor(.white, for: .normal); home.titleLabel?.font = .boldSystemFont(ofSize: 13); home.backgroundColor = UIColor(white: 0.15, alpha: 0.95); home.layer.cornerRadius = 22; home.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(home); homeButton = home
             NSLayoutConstraint.activate([home.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 10), home.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), home.widthAnchor.constraint(equalToConstant: 44), home.heightAnchor.constraint(equalToConstant: 44)])
             styleSideButton(home, title: "Home", symbol: "house.fill"); home.addAction(UIAction { [weak self] _ in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.showHome() }, for: .touchUpInside)
         }
@@ -394,7 +395,7 @@ self.present(SignInViewController(), animated: true)
         googleRouteTimer?.invalidate()
         googleRouteTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             guard let self = self, !self.mapView.isHidden, !self.googleRouteDestination.isEmpty else { return }
-            if self.embedMapShown { self.loadEmbedRouteMap() } else { self.loadGoogleWebDirections(destination: self.googleRouteDestination) }
+            if self.embedMapShown { if let loc = self.latestLocation, self.lastEmbedLocation == nil || loc.distance(from: self.lastEmbedLocation!) >= 250 { self.loadEmbedRouteMap() } } else { self.loadGoogleWebDirections(destination: self.googleRouteDestination) }
         }
         view.bringSubviewToFront(mapControls)
     }
@@ -417,6 +418,7 @@ self.present(SignInViewController(), animated: true)
         let origin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let src = "https://maps.google.com/maps?saddr=\(origin)&daddr=\(dest)&dirflg=d&hl=en&output=embed"
         let html = "<html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body style='margin:0'><iframe src='\(src)' style='border:0;width:100vw;height:100vh' loading='lazy'></iframe></body></html>"
+        lastEmbedLocation = latestLocation
         mapView.loadHTMLString(html, baseURL: URL(string: "https://www.google.com"))
     }
     private func restoreGoogleSearchPage() {
@@ -456,7 +458,7 @@ self.present(SignInViewController(), animated: true)
             if !parts[2].isEmpty { self.tripArrival = parts[2] }
             var seen = Set<String>(); let steps = parts[3].split(separator: "~").map(String.init).filter { !$0.isEmpty && seen.insert($0).inserted }
             if !steps.isEmpty && steps != self.tripSteps { self.tripSteps = steps; self.tripStepIndex = 0 }
-            if !steps.isEmpty && !self.embedMapShown { self.embedMapShown = true; self.loadEmbedRouteMap() }
+            if !steps.isEmpty && self.tripMinutes > 0 && self.tripKm > 0 && !self.embedMapShown { self.embedMapShown = true; self.loadEmbedRouteMap() }
             self.updateTripUI()
         }
     }
@@ -761,10 +763,9 @@ self.present(SignInViewController(), animated: true)
     }
     private func openGoogleMapsSearchKeyboard() {
         searchTarget = .googleMaps
-        searchText = ""; searchLabel.text = ""
-        keyboardBar.isHidden = false; searchLabel.isHidden = false
-        view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar)
-        syncGoogleMapsSearch()
+        keyboardBar.isHidden = true; searchLabel.isHidden = true
+        mapView.becomeFirstResponder()
+        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput')||document.querySelector('input[aria-label*=Search i]')||document.querySelector('input[type=text]');if(i){i.focus();i.click();}", completionHandler: nil)
     }
     private func typeText(_ text: String) {
         searchText += text
