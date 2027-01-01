@@ -128,6 +128,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var channelPiPButton: UIButton?
     private var tableLeadingFull: NSLayoutConstraint?
     private var tableLeadingSplit: NSLayoutConstraint?
+    private var headerLeadingFull: NSLayoutConstraint?
+    private var headerLeadingSplit: NSLayoutConstraint?
     private let turnBanner = UILabel()
     private let tripCard = UIView()
     private let arrivalValue = UILabel(); private let minutesValue = UILabel(); private let kmValue = UILabel()
@@ -419,10 +421,11 @@ self.present(SignInViewController(), animated: true)
           var hr=text.match(/(\d+)\s*(?:hr|ساعة|ساعات)/i); var min=pair?(pair[0].match(/(\d+)\s*(?:min|دقيقة|دقائق)/i)):text.match(/(\d+)\s*(?:min|دقيقة|دقائق)/i); if(hr&&min){min[1]=String(parseInt(hr[1])*60+parseInt(min[1]));}
           var km=pair?(pair[0].match(/([\d.]+)\s*(?:km|كم)/i)):text.match(/([\d.]+)\s*(?:km|كم)/i);
           var arr=text.match(/(?:Arrive|الوصول)\s*:?\s*([0-9]{1,2}:[0-9]{2}\s*(?:AM|PM|ص|م)?)/i);
-          var driving=Array.from(document.querySelectorAll('button,a,[role=button]')).find(function(e){var t=((e.getAttribute('aria-label')||'')+' '+(e.textContent||'')).trim();return /^(Driving|بالسيارة|القيادة)/i.test(t);});
+          var driving=Array.from(document.querySelectorAll('button,a,[role=button]')).find(function(e){var t=((e.getAttribute('aria-label')||'')+' '+(e.textContent||'')).trim();return /(Driving|بالسيارة|القيادة)/i.test(t)&&t.length<40;});
           if(driving&&!window.__drivingForced){window.__drivingForced=true;driving.click();}
           var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /(Steps|Preview|Details|الخطوات|معاينة|التفاصيل)/i.test(t)&&t.length<30;});
           if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
+          if(!window.__routeOpened){var card=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /\d+\s*min/.test(t)&&/[\d.]+\s*km/.test(t)&&t.length<160;}); if(card){window.__routeOpened=true;card.click();}}
           var domSteps=Array.from(document.querySelectorAll('[aria-label],div,span,li')).map(function(e){return ((e.getAttribute&&e.getAttribute('aria-label'))||e.textContent||'').trim();}); var steps=(text.split('\n').concat(domSteps)).map(function(x){return x.trim();}).filter(function(x){return /(Turn (left|right)|Head (north|south|east|west)|Continue (on|onto|straight)|Merge onto|Take the|Keep (left|right)|At the roundabout|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<110;});
           document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'||t==='الفتح في التطبيق'||t==='استخدم التطبيق'){e.style.setProperty('display','none','important');}});
           return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
@@ -435,7 +438,7 @@ self.present(SignInViewController(), animated: true)
             if let m = Double(parts[0]) { self.tripMinutes = m }
             if let k = Double(parts[1]) { self.tripKm = k; if self.tripStartKm == 0 { self.tripStartKm = k; self.tripStartLocation = self.latestLocation } }
             if !parts[2].isEmpty { self.tripArrival = parts[2] }
-            let steps = parts[3].split(separator: "~").map(String.init).filter { !$0.isEmpty }
+            var seen = Set<String>(); let steps = parts[3].split(separator: "~").map(String.init).filter { !$0.isEmpty && seen.insert($0).inserted }
             if !steps.isEmpty && steps != self.tripSteps { self.tripSteps = steps; self.tripStepIndex = 0 }
             self.updateTripUI()
         }
@@ -614,6 +617,7 @@ self.present(SignInViewController(), animated: true)
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         playerLeadingFull?.isActive = !show; playerLeadingSplit?.isActive = show
         tableLeadingFull?.isActive = !show; tableLeadingSplit?.isActive = show
+        headerLeadingFull?.isActive = !show; headerLeadingSplit?.isActive = show
         if show { view.bringSubviewToFront(mapView) }
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show {
@@ -642,10 +646,9 @@ self.present(SignInViewController(), animated: true)
         if show { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.fillVideo() } }
     }
     private func updateSplitAudio() {
-        let mapsLarger = !mapView.isHidden && mapSwapped
-        webView.evaluateJavaScript("window.__isMuted=\(mapsLarger);document.querySelectorAll('video,audio').forEach(function(m){m.muted=\(mapsLarger);});", completionHandler: nil)
-        mapView.evaluateJavaScript("window.__isMuted=\(!mapsLarger);document.querySelectorAll('video,audio').forEach(function(m){m.muted=\(!mapsLarger);});", completionHandler: nil)
-        playerVC?.player?.isMuted = mapsLarger
+        webView.evaluateJavaScript("window.__isMuted=false;document.querySelectorAll('video,audio').forEach(function(m){m.muted=false;});", completionHandler: nil)
+        mapView.evaluateJavaScript("window.__isMuted=true;document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;});", completionHandler: nil)
+        if channelActive { playerVC?.player?.isMuted = false }
     }
     private func fillVideo() {
         let js = "var st=document.getElementById('fillSideStyle');if(!st){st=document.createElement('style');st.id='fillSideStyle';document.head.appendChild(st);}st.textContent='video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:9999!important;max-width:100vw!important;max-height:100vh!important}';document.body.style.background='#000';"
@@ -892,7 +895,7 @@ self.present(SignInViewController(), animated: true)
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.82); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)]); tableLeadingFull = t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor); tableLeadingSplit = t.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); (mapView.isHidden ? tableLeadingFull : tableLeadingSplit)?.isActive = true
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)]); tableLeadingFull = t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor); tableLeadingSplit = t.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); headerLeadingFull = h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor); headerLeadingSplit = h.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); (mapView.isHidden ? tableLeadingFull : tableLeadingSplit)?.isActive = true; (mapView.isHidden ? headerLeadingFull : headerLeadingSplit)?.isActive = true
             xtreamTable = t
             let r = UIButton(type: .system); r.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal); r.tintColor = .white; r.backgroundColor = UIColor(white: 0.25, alpha: 1); r.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(r); refreshBtn = r
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
