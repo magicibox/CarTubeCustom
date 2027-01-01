@@ -126,6 +126,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var webNativeKeyboard = false
     private var splitButton: UIButton?
     private var channelPiPButton: UIButton?
+    private var tableLeadingFull: NSLayoutConstraint?
+    private var tableLeadingSplit: NSLayoutConstraint?
     private let turnBanner = UILabel()
     private let tripCard = UIView()
     private let arrivalValue = UILabel(); private let minutesValue = UILabel(); private let kmValue = UILabel()
@@ -421,7 +423,7 @@ self.present(SignInViewController(), animated: true)
           if(driving&&!window.__drivingForced){window.__drivingForced=true;driving.click();}
           var btn=Array.from(document.querySelectorAll('button,a,[role=button],div')).find(function(e){var t=(e.textContent||'').trim();return /(Steps|Preview|Details|الخطوات|معاينة|التفاصيل)/i.test(t)&&t.length<30;});
           if(btn&&!window.__stepsOpened){window.__stepsOpened=true;btn.click();}
-          var steps=text.split('\n').map(function(x){return x.trim();}).filter(function(x){return /(Turn (left|right)|Head (north|south|east|west)|Continue (on|onto|straight)|Merge onto|Take the|Keep (left|right)|At the roundabout|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<110;});
+          var domSteps=Array.from(document.querySelectorAll('[aria-label],div,span,li')).map(function(e){return ((e.getAttribute&&e.getAttribute('aria-label'))||e.textContent||'').trim();}); var steps=(text.split('\n').concat(domSteps)).map(function(x){return x.trim();}).filter(function(x){return /(Turn (left|right)|Head (north|south|east|west)|Continue (on|onto|straight)|Merge onto|Take the|Keep (left|right)|At the roundabout|اتجه|اسلك|استمر|ادخل|مخرج|دوار)/i.test(x)&&x.length<110;});
           document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.textContent||'').trim();if(t==='Open in the app'||t==='Open in App'||t==='Use the app'||t==='Start'||t==='الفتح في التطبيق'||t==='استخدم التطبيق'){e.style.setProperty('display','none','important');}});
           return [min?min[1]:'',km?km[1]:'',arr?arr[1]:'',steps.slice(0,12).join('~')].join('|');
         })()
@@ -611,6 +613,7 @@ self.present(SignInViewController(), animated: true)
         mapView.isHidden = !show; mapControls.isHidden = !show; goButton.isHidden = !show || !googleRouteDestination.isEmpty
         webLeadingFull.isActive = !show; webLeadingSplit.isActive = show
         playerLeadingFull?.isActive = !show; playerLeadingSplit?.isActive = show
+        tableLeadingFull?.isActive = !show; tableLeadingSplit?.isActive = show
         if show { view.bringSubviewToFront(mapView) }
         mapBanner.isHidden = !(show && locationManager.authorizationStatus != .authorizedWhenInUse && locationManager.authorizationStatus != .authorizedAlways)
         if show {
@@ -791,6 +794,7 @@ self.present(SignInViewController(), animated: true)
     private var pipController: AVPictureInPictureController?
     private var sampleBufferView: SampleBufferVideoCallView?
     private var videoOutput: AVPlayerItemVideoOutput?
+    private var videoOutputItem: AVPlayerItem?
     private var pipDisplayLink: CADisplayLink?
     private var floatingWeb = false
     private func resetFloatingWeb() {
@@ -814,12 +818,11 @@ self.present(SignInViewController(), animated: true)
     }
     private func setupPictureInPicture() {
         guard AVPictureInPictureController.isPictureInPictureSupported(), let playerVC = playerVC, let item = playerVC.player?.currentItem else { return }
-        playerVC.allowsPictureInPicturePlayback = true
-        playerVC.canStartPictureInPictureAutomaticallyFromInline = true
-        playerVC.delegate = self
-        if let old = videoOutput { item.remove(old) }
+        playerVC.allowsPictureInPicturePlayback = false
+        playerVC.canStartPictureInPictureAutomaticallyFromInline = false
+        if let old = videoOutput, let oldItem = videoOutputItem { oldItem.remove(old) }
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-        item.add(output); videoOutput = output
+        item.add(output); videoOutput = output; videoOutputItem = item
         sampleBufferView?.sampleBufferDisplayLayer.flush()
         if pipController == nil {
             let callVC = AVPictureInPictureVideoCallViewController()
@@ -868,8 +871,7 @@ self.present(SignInViewController(), animated: true)
     }
     private func startChannelPiP() {
         setupPictureInPicture()
-        startPiPFrameTimer()
-        if let pipController = pipController, pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive { pipController.startPictureInPicture() }
+        if let pipController = pipController, pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive { startPiPFrameTimer(); pipController.startPictureInPicture() }
     }
     @objc private func enterForegroundFromPiP() {
         if pipController?.isPictureInPictureActive != true { stopPiPFrameTimer() }
@@ -877,8 +879,7 @@ self.present(SignInViewController(), animated: true)
     }
     @objc private func enterBackgroundForPiP() {
         if channelActive, let pipController = pipController {
-            startPiPFrameTimer()
-            if pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive { pipController.startPictureInPicture() }
+            if pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive { startPiPFrameTimer(); pipController.startPictureInPicture() }
             return
         }
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&!v.paused&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');}", completionHandler: nil)
@@ -891,7 +892,7 @@ self.present(SignInViewController(), animated: true)
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.82); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
             h.addAction(UIAction { [weak self] _ in self?.xtreamRows.first?.1() }, for: .touchUpInside)
-            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)])
+            NSLayoutConstraint.activate([h.topAnchor.constraint(equalTo: view.topAnchor), h.heightAnchor.constraint(equalToConstant: 48), h.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), h.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55), t.topAnchor.constraint(equalTo: view.topAnchor), t.bottomAnchor.constraint(equalTo: view.bottomAnchor), t.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.55)]); tableLeadingFull = t.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor); tableLeadingSplit = t.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); (mapView.isHidden ? tableLeadingFull : tableLeadingSplit)?.isActive = true
             xtreamTable = t
             let r = UIButton(type: .system); r.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal); r.tintColor = .white; r.backgroundColor = UIColor(white: 0.25, alpha: 1); r.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(r); refreshBtn = r
             r.addAction(UIAction { [weak self] _ in if let u = self?.lastXtreamURL { self?.playXtream(u) } }, for: .touchUpInside)
@@ -908,7 +909,7 @@ self.present(SignInViewController(), animated: true)
                   let end = html[range.lowerBound...].firstIndex(of: "\""),
                   let streamURL = URL(string: String(html[range.lowerBound..<end]).replacingOccurrences(of: "&amp;", with: "&"))
             else {
-                self.resetFloatingWeb(); self.webNativeKeyboard = true; self.webView.isHidden = false
+                self.resetFloatingWeb(); self.webNativeKeyboard = true; self.keyboardBar.isHidden = true; self.searchLabel.isHidden = true; self.webView.isHidden = false; self.showToolbar()
                 if let u = URL(string: "https://tv.alfajertv.com/webos/?channel=fajer1-hd2") { self.webView.load(URLRequest(url: u)) }
                 return
             }
@@ -931,7 +932,7 @@ self.present(SignInViewController(), animated: true)
             playerLeadingFull = vc.view.leadingAnchor.constraint(equalTo: view.leadingAnchor); playerLeadingSplit = vc.view.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), mapView.isHidden ? playerLeadingFull! : playerLeadingSplit!]) }
         if playerVC?.player == nil { playerVC?.player = AVPlayer() }
         playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false; setupPictureInPicture(); channelPiPButton?.isHidden = false; if let b = channelPiPButton { view.bringSubviewToFront(b) }; if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
-        if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }
+        if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }; if let b = channelPiPButton { view.bringSubviewToFront(b) }; if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
         fullBtn?.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.refreshBtn?.isHidden = true }
         toolbar.isHidden = true
@@ -975,7 +976,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; self?.addCloseBack(); action() }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
-        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.webNativeKeyboard = false; self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
+        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.resetFloatingWeb(); self?.webNativeKeyboard = false; self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
         tile("TV", "tv.fill") { [weak self] in self?.webView.isHidden = true; self?.showXtream() }
         tile("Web", "globe") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.view.backgroundColor = .black; self?.webView.isHidden = true; self?.showWebsites() }
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor), title.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 30), title.centerXAnchor.constraint(equalTo: v.centerXAnchor), stack.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 40), stack.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 60), stack.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -60)])
