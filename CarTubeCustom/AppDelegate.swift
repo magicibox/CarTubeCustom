@@ -785,7 +785,7 @@ self.present(SignInViewController(), animated: true)
     private func syncGoogleMapsSearch() {
         guard mapLoaded, !mapView.isHidden else { return }
         let json = jsonArray([searchText])
-        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput')||document.querySelector('input[aria-label*=Search i]')||document.querySelector('input[type=text]');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,\(json)[0]);i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));}", completionHandler: nil)
+        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput')||document.querySelector('input[aria-label*=Search i]')||document.querySelector('input[type=text]');if(i){i.focus();var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;setter.call(i,\(json)[0]);i.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));i.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));}", completionHandler: nil)
     }
     private func doSearch() {
         if searchTarget == .googleMaps {
@@ -940,7 +940,7 @@ self.present(SignInViewController(), animated: true)
         if channelActive { playerVC?.view.isHidden = false; playerVC?.player?.play() }
     }
     @objc private func enterBackgroundForPiP() {
-        if channelActive { return }
+        if channelActive { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); try? AVAudioSession.sharedInstance().setActive(true); playerVC?.player?.isMuted = false; playerVC?.player?.volume = 1; playerVC?.player?.play(); return }
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&!v.paused&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');}", completionHandler: nil)
     }
     private var xtreamRows: [(String, () -> Void)] = []
@@ -1067,12 +1067,14 @@ self.present(SignInViewController(), animated: true)
             rows.append(("\(title) (\(items.count))", { [weak self] in self?.showXtreamGroups(title, items) }))
         }
         showXtreamRows("Xtream", rows)
+        selectedRow = rows.count > 1 ? 1 : 0; xtreamTable?.reloadData()
     }
     private func showXtreamGroups(_ title: String, _ items: [IPTVChannel]) {
         var order: [String] = []; for ch in items { let g = ch.group.isEmpty ? "All" : ch.group; if !order.contains(g) { order.append(g) } }
         var rows: [(String, () -> Void)] = [("‹ Back", { [weak self] in self?.showXtream() })]
         for name in order { let chans = items.filter { ($0.group.isEmpty ? "All" : $0.group) == name }; rows.append(("\(name) (\(chans.count))", { [weak self] in self?.showXtreamGroup(name, chans, title, items) })) }
         showXtreamRows(title, rows)
+        selectedRow = rows.count > 1 ? 1 : 0; xtreamTable?.reloadData()
     }
     private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel], _ catTitle: String = "Live TV", _ catItems: [IPTVChannel] = []) {
         var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.channelActive = false; self?.xtreamTable?.isHidden = true; self?.playerVC?.player?.pause(); self?.playerVC?.player?.replaceCurrentItem(with: nil); self?.playerVC?.view.isHidden = true; self?.showHome() }), ("↻ Refresh channel", { [weak self] in if let u = self?.lastXtreamURL { self?.playXtream(u) } }), ("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
@@ -1083,6 +1085,10 @@ self.present(SignInViewController(), animated: true)
             self?.recordRecent(ch)
             if let u = URL(string: ch.urlString) { self?.playXtream(u) } })) }
         showXtreamRows(name, rows, logos: ["", "", "", ""] + channels.map { $0.logo })
+        if let cur = lastXtreamURL, let idx = channels.firstIndex(where: { $0.urlString == cur.absoluteString }) { selectedRow = idx + 4 }
+        else if !channels.isEmpty { selectedRow = 4 }
+        xtreamTable?.reloadData()
+        if selectedRow >= 0 { xtreamTable?.scrollToRow(at: IndexPath(row: selectedRow, section: 0), at: .middle, animated: false) }
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
@@ -1600,7 +1606,7 @@ extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate 
             let row = indexPath.row
             URLSession.shared.dataTask(with: logoURL) { data, _, _ in
                 guard let data = data, let img = UIImage(data: data) else { return }
-                DispatchQueue.main.async { if tableView.indexPath(for: c)?.row == row { c.imageView?.image = img; c.setNeedsLayout() } }
+                DispatchQueue.main.async { if tableView.indexPath(for: c)?.row == row { let size = CGSize(width: 44, height: 28); let renderer = UIGraphicsImageRenderer(size: size); c.imageView?.image = renderer.image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }; c.setNeedsLayout() } }
             }.resume()
         }
         return c
