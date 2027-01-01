@@ -763,9 +763,10 @@ self.present(SignInViewController(), animated: true)
     }
     private func openGoogleMapsSearchKeyboard() {
         searchTarget = .googleMaps
-        keyboardBar.isHidden = true; searchLabel.isHidden = true
-        mapView.becomeFirstResponder()
-        mapView.evaluateJavaScript("var i=document.querySelector('#searchboxinput')||document.querySelector('input[aria-label*=Search i]')||document.querySelector('input[type=text]');if(i){i.focus();i.click();}", completionHandler: nil)
+        searchText = ""; searchLabel.text = ""
+        keyboardBar.isHidden = false; searchLabel.isHidden = false
+        view.bringSubviewToFront(searchLabel); view.bringSubviewToFront(keyboardBar)
+        syncGoogleMapsSearch()
     }
     private func typeText(_ text: String) {
         searchText += text
@@ -943,9 +944,10 @@ self.present(SignInViewController(), animated: true)
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&!v.paused&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');}", completionHandler: nil)
     }
     private var xtreamRows: [(String, () -> Void)] = []
+    private var xtreamLogos: [String] = []
     private var selectedRow = -1
-    private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)]) {
-        xtreamRows = rows; selectedRow = -1
+    private func showXtreamRows(_ title: String, _ rows: [(String, () -> Void)], logos: [String] = []) {
+        xtreamRows = rows; xtreamLogos = logos; selectedRow = -1
         if xtreamTable == nil {
             let t = UITableView(frame: .zero, style: .plain); t.translatesAutoresizingMaskIntoConstraints = false; t.backgroundColor = UIColor(white: 0.12, alpha: 0.82); t.dataSource = self; t.delegate = self; t.register(UITableViewCell.self, forCellReuseIdentifier: "c"); view.addSubview(t)
             let h = UIButton(type: .system); h.setTitle("‹ Back    ✕", for: .normal); h.setTitleColor(.white, for: .normal); h.backgroundColor = UIColor(white: 0.25, alpha: 1); h.tintColor = .white; h.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(h); xtreamHeader = h
@@ -989,7 +991,7 @@ self.present(SignInViewController(), animated: true)
         if playerVC == nil { let vc = AVPlayerViewController(); vc.showsPlaybackControls = false; vc.view.translatesAutoresizingMaskIntoConstraints = false; addChild(vc); view.addSubview(vc.view); vc.didMove(toParent: self); playerVC = vc
             playerLeadingFull = vc.view.leadingAnchor.constraint(equalTo: view.leadingAnchor); playerLeadingSplit = vc.view.leadingAnchor.constraint(equalTo: mapView.trailingAnchor); NSLayoutConstraint.activate([vc.view.topAnchor.constraint(equalTo: view.topAnchor), vc.view.bottomAnchor.constraint(equalTo: view.bottomAnchor), vc.view.trailingAnchor.constraint(equalTo: view.trailingAnchor), mapView.isHidden ? playerLeadingFull! : playerLeadingSplit!]) }
         if playerVC?.player == nil { playerVC?.player = AVPlayer() }
-        playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.play(); playerVC?.view.isHidden = false; setupPictureInPicture(); channelPiPButton?.isHidden = false; if let b = channelPiPButton { view.bringSubviewToFront(b) }; if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); try? AVAudioSession.sharedInstance().setActive(true); playerVC?.player?.pause(); playerVC?.player?.replaceCurrentItem(with: AVPlayerItem(url: url)); playerVC?.player?.isMuted = false; playerVC?.player?.volume = 1; playerVC?.player?.play(); playerVC?.view.isHidden = false; setupPictureInPicture(); channelPiPButton?.isHidden = false; if let b = channelPiPButton { view.bringSubviewToFront(b) }; if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
         if let t = xtreamTable { view.bringSubviewToFront(t) }; if let h = xtreamHeader { view.bringSubviewToFront(h) }; if let b = channelPiPButton { view.bringSubviewToFront(b) }; if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
         fullBtn?.isHidden = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.refreshBtn?.isHidden = true }
@@ -1039,8 +1041,28 @@ self.present(SignInViewController(), animated: true)
         tile("Web", "globe") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.view.backgroundColor = .black; self?.webView.isHidden = true; self?.showWebsites() }
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor), title.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 30), title.centerXAnchor.constraint(equalTo: v.centerXAnchor), stack.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 40), stack.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 60), stack.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -60)])
     }
+    private func storedChannels(_ key: String) -> [IPTVChannel] {
+        guard let data = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([IPTVChannel].self, from: data) else { return [] }
+        return v
+    }
+    private func saveChannels(_ key: String, _ v: [IPTVChannel]) {
+        if let data = try? JSONEncoder().encode(v) { UserDefaults.standard.set(data, forKey: key) }
+    }
+    private func recordRecent(_ ch: IPTVChannel) {
+        var v = storedChannels("recentChannels").filter { $0.urlString != ch.urlString }
+        v.insert(ch, at: 0); saveChannels("recentChannels", Array(v.prefix(30)))
+    }
+    private func toggleFavoriteCurrent() {
+        guard let u = lastXtreamURL else { return }
+        var v = storedChannels("favoriteChannels")
+        if v.contains(where: { $0.urlString == u.absoluteString }) { v.removeAll { $0.urlString == u.absoluteString } }
+        else if let ch = storedChannels("recentChannels").first(where: { $0.urlString == u.absoluteString }) { v.insert(ch, at: 0) }
+        saveChannels("favoriteChannels", v)
+    }
     private func showXtreamCategories(_ lib: IPTVLibrary) {
         var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.channelActive = false; self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.playerVC?.player?.pause(); self?.playerVC?.player?.replaceCurrentItem(with: nil); self?.channelBackBtn?.isHidden = true; self?.refreshBtn?.isHidden = true; self?.playerVC?.view.isHidden = true; self?.showHome() })]
+        rows.append(("Recent (\(storedChannels("recentChannels").count))", { [weak self] in self?.showXtreamGroup("Recent", self?.storedChannels("recentChannels") ?? [], "Live TV", lib.live) }))
+        rows.append(("Favorites (\(storedChannels("favoriteChannels").count))", { [weak self] in self?.showXtreamGroup("Favorites", self?.storedChannels("favoriteChannels") ?? [], "Live TV", lib.live) }))
         for (title, items) in [("Live TV", lib.live), ("Movies", lib.movies), ("Series", lib.series)] {
             rows.append(("\(title) (\(items.count))", { [weak self] in self?.showXtreamGroups(title, items) }))
         }
@@ -1054,11 +1076,13 @@ self.present(SignInViewController(), animated: true)
     }
     private func showXtreamGroup(_ name: String, _ channels: [IPTVChannel], _ catTitle: String = "Live TV", _ catItems: [IPTVChannel] = []) {
         var rows: [(String, () -> Void)] = [("✕ Close", { [weak self] in self?.channelActive = false; self?.xtreamTable?.isHidden = true; self?.playerVC?.player?.pause(); self?.playerVC?.player?.replaceCurrentItem(with: nil); self?.playerVC?.view.isHidden = true; self?.showHome() }), ("↻ Refresh channel", { [weak self] in if let u = self?.lastXtreamURL { self?.playXtream(u) } }), ("‹ Back", { [weak self] in self?.showXtreamGroups(catTitle, catItems) })]
+        rows.append(("★ Favorite current channel", { [weak self] in self?.toggleFavoriteCurrent() }))
         channelURLs = channels.compactMap { URL(string: $0.urlString) }
         for ch in channels { rows.append((ch.name, { [weak self] in
             if ch.kind == "series" { Task { let eps = await IPTVLoader.loadEpisodes(seriesID: ch.seriesID); await MainActor.run { self?.showXtreamGroup(ch.name, eps, catTitle, catItems) } }; return }
+            self?.recordRecent(ch)
             if let u = URL(string: ch.urlString) { self?.playXtream(u) } })) }
-        showXtreamRows(name, rows)
+        showXtreamRows(name, rows, logos: ["", "", "", ""] + channels.map { $0.logo })
     }
     private func typeJS(_ js: String) { webView.evaluateJavaScript(js, completionHandler: nil) }
 }
@@ -1191,6 +1215,7 @@ struct IPTVChannel: Codable, Identifiable, Equatable {
     var group: String = ""
     var kind: String = "live" // live | movie | series
     var seriesID: String = ""
+    var logo: String = ""
 }
 
 struct IPTVLibrary {
@@ -1329,7 +1354,7 @@ enum IPTVLoader {
             library.live.append(IPTVChannel(
                 name: name,
                 urlString: "\(base.server)/live/\(base.user)/\(base.pass)/\(streamID).m3u8",
-                group: liveCategories[categoryID] ?? "Live TV"))
+                group: liveCategories[categoryID] ?? "Live TV", logo: (stream["stream_icon"] as? String) ?? ""))
         }
         if library.live.isEmpty { lastError = "Xtream login failed or no live channels — check server, username, password" }
         let vodCategories = await vodCatsTask
@@ -1344,7 +1369,7 @@ enum IPTVLoader {
             library.movies.append(IPTVChannel(
                 name: name,
                 urlString: "\(base.server)/movie/\(base.user)/\(base.pass)/\(streamID).\(ext)",
-                group: vodCategories[categoryID] ?? "Movies", kind: "movie"))
+                group: vodCategories[categoryID] ?? "Movies", kind: "movie", logo: (stream["stream_icon"] as? String) ?? ""))
         }
         let seriesCategories = await seriesCatsTask
         for stream in await seriesTask {
@@ -1569,7 +1594,16 @@ extension MainCarPlayViewController: WKScriptMessageHandler {
 extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = indexPath.row == selectedRow ? UIColor.systemBlue.withAlphaComponent(0.55) : .clear; c.selectionStyle = .none; return c
+        let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = indexPath.row == selectedRow ? UIColor.systemBlue.withAlphaComponent(0.55) : .clear; c.selectionStyle = .none
+        c.imageView?.image = UIImage(systemName: "tv.fill"); c.imageView?.tintColor = .systemBlue; c.imageView?.contentMode = .scaleAspectFit
+        if indexPath.row < xtreamLogos.count, let logoURL = URL(string: xtreamLogos[indexPath.row]), !xtreamLogos[indexPath.row].isEmpty {
+            let row = indexPath.row
+            URLSession.shared.dataTask(with: logoURL) { data, _, _ in
+                guard let data = data, let img = UIImage(data: data) else { return }
+                DispatchQueue.main.async { if tableView.indexPath(for: c)?.row == row { c.imageView?.image = img; c.setNeedsLayout() } }
+            }.resume()
+        }
+        return c
     }
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 28 }
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { selectedRow = indexPath.row; tableView.reloadData(); xtreamRows[indexPath.row].1() }
