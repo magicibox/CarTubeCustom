@@ -218,15 +218,15 @@ self.present(SignInViewController(), animated: true)
         NSLayoutConstraint.activate([handle.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12), handle.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12), handle.widthAnchor.constraint(equalToConstant: 44), handle.heightAnchor.constraint(equalToConstant: 44)])
         handle.addAction(UIAction { [weak self] _ in self?.showToolbar() }, for: .touchUpInside)
         if isCarPlay {
-            let split = UIButton(type: .system); split.setImage(UIImage(systemName: "rectangle.split.2x1.fill"), for: .normal); split.tintColor = .white; split.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.85); split.layer.cornerRadius = 22; split.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(split); splitButton = split
-            NSLayoutConstraint.activate([split.centerYAnchor.constraint(equalTo: view.centerYAnchor), split.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), split.widthAnchor.constraint(equalToConstant: 44), split.heightAnchor.constraint(equalToConstant: 44)])
-            split.addAction(UIAction { [weak self] _ in self?.toggleMap() }, for: .touchUpInside)
-            let pip = UIButton(type: .system); pip.setTitle("PiP", for: .normal); pip.setTitleColor(.white, for: .normal); pip.titleLabel?.font = .boldSystemFont(ofSize: 15); pip.backgroundColor = UIColor(white: 0.25, alpha: 0.9); pip.layer.cornerRadius = 22; pip.translatesAutoresizingMaskIntoConstraints = false; pip.isHidden = true; view.addSubview(pip); channelPiPButton = pip
+            let split = UIButton(type: .system); split.setTitle("Split", for: .normal); split.setTitleColor(.white, for: .normal); split.titleLabel?.font = .boldSystemFont(ofSize: 13); split.backgroundColor = UIColor(white: 0.15, alpha: 0.95); split.layer.cornerRadius = 22; split.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(split); splitButton = split
+            NSLayoutConstraint.activate([split.centerYAnchor.constraint(equalTo: view.centerYAnchor), split.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), split.widthAnchor.constraint(equalToConstant: 56), split.heightAnchor.constraint(equalToConstant: 44)])
+            styleSideButton(split, title: "Split", symbol: "rectangle.split.2x1.fill"); split.addAction(UIAction { [weak self] _ in self?.toggleMap() }, for: .touchUpInside)
+            let pip = UIButton(type: .system); pip.setTitle("PiP", for: .normal); pip.setTitleColor(.white, for: .normal); pip.titleLabel?.font = .boldSystemFont(ofSize: 15); pip.backgroundColor = UIColor(white: 0.15, alpha: 0.95); pip.layer.cornerRadius = 22; pip.translatesAutoresizingMaskIntoConstraints = false; pip.isHidden = true; view.addSubview(pip); channelPiPButton = pip
             NSLayoutConstraint.activate([pip.bottomAnchor.constraint(equalTo: split.topAnchor, constant: -10), pip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), pip.widthAnchor.constraint(equalToConstant: 56), pip.heightAnchor.constraint(equalToConstant: 44)])
-            pip.addAction(UIAction { [weak self] _ in self?.toggleFloatingPlayer() }, for: .touchUpInside)
-            let home = UIButton(type: .system); home.setImage(UIImage(systemName: "house.fill"), for: .normal); home.tintColor = .white; home.backgroundColor = UIColor(white: 0.25, alpha: 0.9); home.layer.cornerRadius = 22; home.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(home); homeButton = home
-            NSLayoutConstraint.activate([home.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 10), home.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), home.widthAnchor.constraint(equalToConstant: 44), home.heightAnchor.constraint(equalToConstant: 44)])
-            home.addAction(UIAction { [weak self] _ in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.showHome() }, for: .touchUpInside)
+            styleSideButton(pip, title: "PiP", symbol: "pip.fill"); pip.addAction(UIAction { [weak self] _ in self?.toggleFloatingPlayer() }, for: .touchUpInside)
+            let home = UIButton(type: .system); home.setTitle("Home", for: .normal); home.setTitleColor(.white, for: .normal); home.titleLabel?.font = .boldSystemFont(ofSize: 13); home.backgroundColor = UIColor(white: 0.15, alpha: 0.95); home.layer.cornerRadius = 22; home.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(home); homeButton = home
+            NSLayoutConstraint.activate([home.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 10), home.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), home.widthAnchor.constraint(equalToConstant: 56), home.heightAnchor.constraint(equalToConstant: 44)])
+            styleSideButton(home, title: "Home", symbol: "house.fill"); home.addAction(UIAction { [weak self] _ in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.showHome() }, for: .touchUpInside)
         }
         showToolbar()
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -448,6 +448,7 @@ self.present(SignInViewController(), animated: true)
             if !parts[2].isEmpty { self.tripArrival = parts[2] }
             var seen = Set<String>(); let steps = parts[3].split(separator: "~").map(String.init).filter { !$0.isEmpty && seen.insert($0).inserted }
             if !steps.isEmpty && steps != self.tripSteps { self.tripSteps = steps; self.tripStepIndex = 0 }
+            if !steps.isEmpty { self.mapView.evaluateJavaScript("document.querySelectorAll('div').forEach(function(e){var t=(e.textContent||'');if(t.indexOf('from ')===0&&t.indexOf(' to ') > 0&&e.getBoundingClientRect().width<500){var n=e;for(var i=0;i<6&&n;i++){n.style.setProperty('display','none','important');n=n.parentElement;}}});", completionHandler: nil) }
             self.updateTripUI()
         }
     }
@@ -816,6 +817,22 @@ self.present(SignInViewController(), animated: true)
         webView.clipsToBounds = false
         view.layoutIfNeeded()
     }
+    private func styleSideButton(_ button: UIButton, title: String, symbol: String) {
+        var cfg = UIButton.Configuration.gray()
+        cfg.title = title
+        cfg.image = UIImage(systemName: symbol)
+        cfg.imagePlacement = .leading
+        cfg.imagePadding = 6
+        cfg.cornerStyle = .capsule
+        cfg.baseForegroundColor = .white
+        cfg.background.backgroundColor = UIColor(white: 0.12, alpha: 0.88)
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14)
+        button.configuration = cfg
+        button.layer.shadowColor = UIColor.black.cgColor
+        button.layer.shadowOpacity = 0.35
+        button.layer.shadowRadius = 8
+        button.layer.shadowOffset = CGSize(width: 0, height: 2)
+    }
     private func toggleFloatingWeb() {
         if floatingWeb { resetFloatingWeb(); return }
         floatingWeb = true
@@ -880,6 +897,12 @@ self.present(SignInViewController(), animated: true)
             layer.enqueue(sampleBuffer)
         }
     }
+    @objc private func dragFloatingPlayer(_ gesture: UIPanGestureRecognizer) {
+        guard floatingPlayer, let playerView = playerVC?.view else { return }
+        let t = gesture.translation(in: view)
+        playerView.transform = playerView.transform.translatedBy(x: t.x, y: t.y)
+        gesture.setTranslation(.zero, in: view)
+    }
     private func toggleFloatingPlayer() {
         guard let playerView = playerVC?.view else { return }
         floatingPlayer.toggle()
@@ -890,6 +913,7 @@ self.present(SignInViewController(), animated: true)
             let dx = view.bounds.width * 0.275
             let dy = view.bounds.height * 0.275
             playerView.transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: 0.45, y: 0.45)
+            if playerView.gestureRecognizers?.contains(where: { $0 is UIPanGestureRecognizer }) != true { playerView.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragFloatingPlayer(_:)))) }
             view.bringSubviewToFront(playerView)
             if let b = channelPiPButton { view.bringSubviewToFront(b) }
             if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
