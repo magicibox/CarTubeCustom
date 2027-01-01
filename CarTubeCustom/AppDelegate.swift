@@ -126,6 +126,8 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
     private var webNativeKeyboard = false
     private var splitButton: UIButton?
     private var channelPiPButton: UIButton?
+    private var homeButton: UIButton?
+    private var floatingPlayer = false
     private var tableLeadingFull: NSLayoutConstraint?
     private var tableLeadingSplit: NSLayoutConstraint?
     private var headerLeadingFull: NSLayoutConstraint?
@@ -221,7 +223,10 @@ self.present(SignInViewController(), animated: true)
             split.addAction(UIAction { [weak self] _ in self?.toggleMap() }, for: .touchUpInside)
             let pip = UIButton(type: .system); pip.setTitle("PiP", for: .normal); pip.setTitleColor(.white, for: .normal); pip.titleLabel?.font = .boldSystemFont(ofSize: 15); pip.backgroundColor = UIColor(white: 0.25, alpha: 0.9); pip.layer.cornerRadius = 22; pip.translatesAutoresizingMaskIntoConstraints = false; pip.isHidden = true; view.addSubview(pip); channelPiPButton = pip
             NSLayoutConstraint.activate([pip.bottomAnchor.constraint(equalTo: split.topAnchor, constant: -10), pip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), pip.widthAnchor.constraint(equalToConstant: 56), pip.heightAnchor.constraint(equalToConstant: 44)])
-            pip.addAction(UIAction { [weak self] _ in self?.startChannelPiP() }, for: .touchUpInside)
+            pip.addAction(UIAction { [weak self] _ in self?.toggleFloatingPlayer() }, for: .touchUpInside)
+            let home = UIButton(type: .system); home.setImage(UIImage(systemName: "house.fill"), for: .normal); home.tintColor = .white; home.backgroundColor = UIColor(white: 0.25, alpha: 0.9); home.layer.cornerRadius = 22; home.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(home); homeButton = home
+            NSLayoutConstraint.activate([home.topAnchor.constraint(equalTo: split.bottomAnchor, constant: 10), home.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8), home.widthAnchor.constraint(equalToConstant: 44), home.heightAnchor.constraint(equalToConstant: 44)])
+            home.addAction(UIAction { [weak self] _ in self?.channelActive = false; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.showHome() }, for: .touchUpInside)
         }
         showToolbar()
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -395,7 +400,7 @@ self.present(SignInViewController(), animated: true)
     private func loadGoogleWebDirections(destination: String) {
         if destination.hasPrefix("http") { return }
         routeMapView.isHidden = true; routeLabel.isHidden = true
-        mapView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        mapView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         let encodedDestination = destination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let encodedOrigin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? "Current%20Location"
@@ -875,19 +880,31 @@ self.present(SignInViewController(), animated: true)
             layer.enqueue(sampleBuffer)
         }
     }
-    private func startChannelPiP() {
-        setupPictureInPicture()
-        if let pipController = pipController, pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive { startPiPFrameTimer(); pipController.startPictureInPicture() }
+    private func toggleFloatingPlayer() {
+        guard let playerView = playerVC?.view else { return }
+        floatingPlayer.toggle()
+        playerView.layer.cornerRadius = floatingPlayer ? 24 : 0
+        playerView.clipsToBounds = floatingPlayer
+        if floatingPlayer {
+            if mapView.isHidden { toggleMap() }
+            let dx = view.bounds.width * 0.275
+            let dy = view.bounds.height * 0.275
+            playerView.transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: 0.45, y: 0.45)
+            view.bringSubviewToFront(playerView)
+            if let b = channelPiPButton { view.bringSubviewToFront(b) }
+            if let splitButton = splitButton { view.bringSubviewToFront(splitButton) }
+            if let homeButton = homeButton { view.bringSubviewToFront(homeButton) }
+        } else {
+            playerView.transform = .identity
+        }
+        view.layoutIfNeeded()
     }
     @objc private func enterForegroundFromPiP() {
         if pipController?.isPictureInPictureActive != true { stopPiPFrameTimer() }
         if channelActive { playerVC?.view.isHidden = false; playerVC?.player?.play() }
     }
     @objc private func enterBackgroundForPiP() {
-        if channelActive, let pipController = pipController {
-            if pipController.isPictureInPicturePossible, !pipController.isPictureInPictureActive { startPiPFrameTimer(); pipController.startPictureInPicture() }
-            return
-        }
+        if channelActive { return }
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&!v.paused&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');}", completionHandler: nil)
     }
     private var xtreamRows: [(String, () -> Void)] = []
@@ -969,7 +986,7 @@ self.present(SignInViewController(), animated: true)
     private func addCloseBack() { closeBtn?.isHidden = true; backBtn?.isHidden = true }
     private var homeView: UIView?
     private func showHome() {
-        stopPiPFrameTimer(); resetFloatingWeb(); channelPiPButton?.isHidden = true
+        stopPiPFrameTimer(); resetFloatingWeb(); floatingPlayer = false; playerVC?.view.transform = .identity; channelPiPButton?.isHidden = true
         webNativeKeyboard = false
         searchTarget = .youtube; keyboardBar.isHidden = true; searchLabel.isHidden = true
         homeView?.removeFromSuperview()
