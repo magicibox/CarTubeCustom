@@ -68,6 +68,7 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
 final class CarPlaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = true; NotificationCenter.default.post(name: Notification.Name("MagiciboxEnterForeground"), object: nil) }
     func sceneDidEnterBackground(_ scene: UIScene) { UIApplication.shared.isIdleTimerDisabled = false; NotificationCenter.default.post(name: Notification.Name("MagiciboxEnterBackground"), object: nil) }
+    func sceneWillResignActive(_ scene: UIScene) { NotificationCenter.default.post(name: Notification.Name("MagiciboxResignActive"), object: nil) }
     var window: UIWindow?
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         DebugLogger.log("carplay window scene willConnect")
@@ -175,6 +176,7 @@ final class MainCarPlayViewController: UIViewController, WKNavigationDelegate, W
         webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)); if isCarPlay { DispatchQueue.main.async { [weak self] in self?.showHome() } }
         NotificationCenter.default.addObserver(self, selector: #selector(enterBackgroundForPiP), name: Notification.Name("MagiciboxEnterBackground"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(enterForegroundFromPiP), name: Notification.Name("MagiciboxEnterForeground"), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(resumeChannelAudio), name: Notification.Name("MagiciboxResignActive"), object: nil)
         setupKeyboard(); setupLogsButton(); if ProcessInfo.processInfo.arguments.contains("-showMap") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.toggleMap() } }
     }
 
@@ -233,7 +235,7 @@ self.present(SignInViewController(), animated: true)
         showToolbar()
         searchLabel.textColor = .white; searchLabel.backgroundColor = UIColor(white: 0.15, alpha: 1); searchLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(searchLabel)
-        NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 32)])
+        NSLayoutConstraint.activate([searchLabel.bottomAnchor.constraint(equalTo: keyboardBar.topAnchor, constant: -8), searchLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), searchLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16), searchLabel.heightAnchor.constraint(equalToConstant: 24)])
     }
     private var toolbarTimer: Timer?
     private var channelActive = false
@@ -315,9 +317,9 @@ self.present(SignInViewController(), animated: true)
         turnBanner.numberOfLines = 2; turnBanner.font = .boldSystemFont(ofSize: 20); turnBanner.isHidden = true; turnBanner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(turnBanner)
         NSLayoutConstraint.activate([turnBanner.topAnchor.constraint(equalTo: mapView.topAnchor), turnBanner.leadingAnchor.constraint(equalTo: mapView.leadingAnchor), turnBanner.trailingAnchor.constraint(equalTo: mapView.trailingAnchor), turnBanner.heightAnchor.constraint(greaterThanOrEqualToConstant: 64)])
-        tripCard.backgroundColor = .black; tripCard.layer.cornerRadius = 16; tripCard.isHidden = true; tripCard.translatesAutoresizingMaskIntoConstraints = false
+        tripCard.backgroundColor = UIColor.black.withAlphaComponent(0.72); tripCard.layer.cornerRadius = 20; tripCard.layer.shadowColor = UIColor.black.cgColor; tripCard.layer.shadowOpacity = 0.35; tripCard.layer.shadowRadius = 10; tripCard.layer.shadowOffset = CGSize(width: 0, height: 3); tripCard.isHidden = true; tripCard.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tripCard)
-        NSLayoutConstraint.activate([tripCard.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 8), tripCard.trailingAnchor.constraint(equalTo: mapView.trailingAnchor, constant: -8), tripCard.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -8), tripCard.heightAnchor.constraint(equalToConstant: 76)])
+        NSLayoutConstraint.activate([tripCard.leadingAnchor.constraint(equalTo: mapView.leadingAnchor, constant: 24), tripCard.trailingAnchor.constraint(equalTo: mapView.trailingAnchor, constant: -24), tripCard.bottomAnchor.constraint(equalTo: mapControls.topAnchor, constant: -14), tripCard.heightAnchor.constraint(equalToConstant: 60)])
         let tripStack = UIStackView(); tripStack.axis = .horizontal; tripStack.distribution = .fillEqually; tripStack.translatesAutoresizingMaskIntoConstraints = false
         tripCard.addSubview(tripStack)
         NSLayoutConstraint.activate([tripStack.topAnchor.constraint(equalTo: tripCard.topAnchor), tripStack.bottomAnchor.constraint(equalTo: tripCard.bottomAnchor), tripStack.leadingAnchor.constraint(equalTo: tripCard.leadingAnchor), tripStack.trailingAnchor.constraint(equalTo: tripCard.trailingAnchor)])
@@ -416,7 +418,7 @@ self.present(SignInViewController(), animated: true)
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         let dest = googleRouteDestination.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let origin = currentLocationOrigin().addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-        let src = "https://maps.google.com/maps?saddr=\(origin)&daddr=\(dest)&dirflg=d&hl=en&output=embed"
+        let src = "https://maps.google.com/maps?saddr=\(origin)&daddr=\(dest)&dirflg=d&hl=en&z=16&output=embed"
         let html = "<html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body style='margin:0'><iframe src='\(src)' style='border:0;width:100vw;height:100vh' loading='lazy'></iframe></body></html>"
         lastEmbedLocation = latestLocation
         mapView.loadHTMLString(html, baseURL: URL(string: "https://www.google.com"))
@@ -463,10 +465,12 @@ self.present(SignInViewController(), animated: true)
         }
     }
     private func updateTripUI() {
+        if tripMinutes == 0 && tripKm > 0 { tripMinutes = max(1, Int((tripKm * 1.6).rounded())) }
         guard !googleRouteDestination.isEmpty, !mapView.isHidden else { return }
         turnBanner.isHidden = false; tripCard.isHidden = false
         view.bringSubviewToFront(turnBanner); view.bringSubviewToFront(tripCard); view.bringSubviewToFront(mapControls)
-        let step = tripSteps.indices.contains(tripStepIndex) ? tripSteps[tripStepIndex] : "Continue"
+        var step = tripSteps.indices.contains(tripStepIndex) ? tripSteps[tripStepIndex] : "Continue"
+        step = step.replacingOccurrences(of: "Turn Turn", with: "Turn").replacingOccurrences(of: "leftleft", with: "left").replacingOccurrences(of: "onto onto", with: "onto").replacingOccurrences(of: "Head toward Head toward", with: "Head toward")
         let arrow = (step.localizedCaseInsensitiveContains("right") || step.contains("يمين")) ? "\u{21B1}" : ((step.localizedCaseInsensitiveContains("left") || step.contains("يسار")) ? "\u{21B0}" : "\u{2191}")
         turnBanner.text = "\(arrow) \(step)"
         if tripArrival == "--:--" || tripArrival.isEmpty {
@@ -737,16 +741,16 @@ self.present(SignInViewController(), animated: true)
         space.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
         bottom.addArrangedSubview(space)
         bottom.addArrangedSubview(actionButton("⌫") { [weak self] in self?.deleteSearchCharacter() })
-        bottom.addArrangedSubview(actionButton("Clear") { [weak self] in self?.searchText = ""; self?.searchLabel.text = ""; if self?.searchTarget == .googleMaps { self?.syncGoogleMapsSearch() } })
+        let clearBtn = actionButton("Clear") { [weak self] in self?.searchText = ""; self?.searchLabel.text = ""; if self?.searchTarget == .googleMaps { self?.syncGoogleMapsSearch() } }; clearBtn.widthAnchor.constraint(equalToConstant: 56).isActive = true; bottom.addArrangedSubview(clearBtn)
         bottom.addArrangedSubview(actionButton("Search") { [weak self] in self?.doSearch() })
         bottom.addArrangedSubview(actionButton("✕") { [weak self] in self?.keyboardBar.isHidden = true; self?.searchLabel.isHidden = true; self?.view.endEditing(true) })
         keyboardBar.addArrangedSubview(bottom)
     }
     private func keyButton(_ title: String) -> UIButton { actionButton(title) { [weak self] in self?.typeText(title) } }
     private func actionButton(_ title: String, _ action: @escaping () -> Void) -> UIButton {
-        var cfg = UIButton.Configuration.filled(); cfg.title = title; cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
+        var cfg = UIButton.Configuration.filled(); cfg.title = title; cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .boldSystemFont(ofSize: 15); a.foregroundColor = .white; return a }; cfg.baseBackgroundColor = UIColor(white: 0.45, alpha: 1); cfg.baseForegroundColor = .white; cfg.cornerStyle = .medium
         let b = UIButton(configuration: cfg)
-        b.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 28); b.titleLabel?.font = .systemFont(ofSize: 13).isActive = true
         b.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return b
     }
@@ -939,6 +943,10 @@ self.present(SignInViewController(), animated: true)
         if pipController?.isPictureInPictureActive != true { stopPiPFrameTimer() }
         if channelActive { playerVC?.view.isHidden = false; playerVC?.player?.play() }
     }
+    @objc private func resumeChannelAudio() {
+        guard channelActive else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); try? AVAudioSession.sharedInstance().setActive(true); playerVC?.player?.isMuted = false; playerVC?.player?.volume = 1; playerVC?.player?.play()
+    }
     @objc private func enterBackgroundForPiP() {
         if channelActive { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); try? AVAudioSession.sharedInstance().setActive(true); playerVC?.player?.isMuted = false; playerVC?.player?.volume = 1; playerVC?.player?.play(); return }
         webView.evaluateJavaScript("var v=document.querySelector('video');if(v&&!v.paused&&v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode('picture-in-picture')){v.webkitSetPresentationMode('picture-in-picture');}", completionHandler: nil)
@@ -973,7 +981,7 @@ self.present(SignInViewController(), animated: true)
                 if let u = URL(string: "https://tv.alfajertv.com/webos/?channel=fajer1-hd2") { self.webView.load(URLRequest(url: u)) }
                 return
             }
-            self.webView.isHidden = true
+            self.webView.isHidden = true; self.floatingPlayer = false; self.playerVC?.view.transform = .identity; self.playerVC?.videoGravity = .resizeAspect
             self.playXtream(streamURL)
         }
     }
@@ -1023,6 +1031,8 @@ self.present(SignInViewController(), animated: true)
     private func addCloseBack() { closeBtn?.isHidden = true; backBtn?.isHidden = true }
     private var homeView: UIView?
     private func showHome() {
+        xtreamTable?.isHidden = true; xtreamHeader?.isHidden = true; refreshBtn?.isHidden = true; channelBackBtn?.isHidden = true
+        webView.isUserInteractionEnabled = true
         stopPiPFrameTimer(); resetFloatingWeb(); floatingPlayer = false; playerVC?.view.transform = .identity; channelPiPButton?.isHidden = true
         webNativeKeyboard = false
         searchTarget = .youtube; keyboardBar.isHidden = true; searchLabel.isHidden = true
@@ -1036,7 +1046,7 @@ self.present(SignInViewController(), animated: true)
             b.addAction(UIAction { [weak self] _ in self?.homeView?.removeFromSuperview(); self?.homeView = nil; self?.addCloseBack(); action() }, for: .touchUpInside)
             stack.addArrangedSubview(b)
         }
-        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.resetFloatingWeb(); self?.webNativeKeyboard = false; self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
+        tile("YouTube", "play.rectangle.fill") { [weak self] in self?.xtreamTable?.isHidden = true; self?.xtreamHeader?.isHidden = true; self?.channelActive = false; self?.webView.isUserInteractionEnabled = true; self?.resetFloatingWeb(); self?.webNativeKeyboard = false; self?.searchTarget = .youtube; self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.webView.isHidden = false; self?.webView.load(URLRequest(url: URL(string: "https://m.youtube.com")!)) }
         tile("TV", "tv.fill") { [weak self] in self?.webView.isHidden = true; self?.showXtream() }
         tile("Web", "globe") { [weak self] in self?.playerVC?.player?.pause(); self?.playerVC?.view.isHidden = true; self?.view.backgroundColor = .black; self?.webView.isHidden = true; self?.showWebsites() }
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: view.topAnchor), v.bottomAnchor.constraint(equalTo: view.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor), title.topAnchor.constraint(equalTo: v.safeAreaLayoutGuide.topAnchor, constant: 30), title.centerXAnchor.constraint(equalTo: v.centerXAnchor), stack.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 40), stack.leadingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.leadingAnchor, constant: 60), stack.trailingAnchor.constraint(equalTo: v.safeAreaLayoutGuide.trailingAnchor, constant: -60)])
@@ -1601,12 +1611,12 @@ extension MainCarPlayViewController: UITableViewDataSource, UITableViewDelegate 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { xtreamRows.count }
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath); c.textLabel?.text = xtreamRows[indexPath.row].0; c.textLabel?.textColor = .white; c.textLabel?.font = .systemFont(ofSize: 14); c.textLabel?.numberOfLines = 1; c.backgroundColor = indexPath.row == selectedRow ? UIColor.systemBlue.withAlphaComponent(0.55) : .clear; c.selectionStyle = .none
-        c.imageView?.image = UIImage(systemName: "tv.fill"); c.imageView?.tintColor = .systemBlue; c.imageView?.contentMode = .scaleAspectFit
+        let logoSize = CGSize(width: 44, height: 28); c.imageView?.image = UIGraphicsImageRenderer(size: logoSize).image { _ in UIImage(systemName: "tv.fill")?.withTintColor(.systemBlue, renderingMode: .alwaysOriginal).draw(in: CGRect(x: 10, y: 2, width: 24, height: 24)) }; c.imageView?.contentMode = .scaleAspectFit
         if indexPath.row < xtreamLogos.count, let logoURL = URL(string: xtreamLogos[indexPath.row]), !xtreamLogos[indexPath.row].isEmpty {
             let row = indexPath.row
             URLSession.shared.dataTask(with: logoURL) { data, _, _ in
                 guard let data = data, let img = UIImage(data: data) else { return }
-                DispatchQueue.main.async { if tableView.indexPath(for: c)?.row == row { let size = CGSize(width: 44, height: 28); let renderer = UIGraphicsImageRenderer(size: size); c.imageView?.image = renderer.image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }; c.setNeedsLayout() } }
+                DispatchQueue.main.async { if tableView.indexPath(for: c)?.row == row { let size = CGSize(width: 44, height: 28); let scale = min(size.width / max(img.size.width, 1), size.height / max(img.size.height, 1)); let fitted = CGSize(width: img.size.width * scale, height: img.size.height * scale); let origin = CGPoint(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2); c.imageView?.image = UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: origin, size: fitted)) }; c.setNeedsLayout() } }
             }.resume()
         }
         return c
